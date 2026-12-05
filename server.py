@@ -793,6 +793,14 @@ class Stems:
         self.proc: Optional[subprocess.Popen] = None
         self.current: Optional[str] = None
         self.wake = threading.Event()
+        if IS_WIN and FROZEN:
+            # PyInstaller points the DLL search path at the app's own folder, and child processes
+            # inherit it: the engine's Python would then load the app's DLLs and fail. Reset it.
+            try:
+                import ctypes
+                ctypes.windll.kernel32.SetDllDirectoryW(None)
+            except Exception:  # noqa: BLE001
+                pass
         threading.Thread(target=self._run, daemon=True).start()
 
     # -- engine
@@ -807,7 +815,9 @@ class Stems:
                 "size": load_json(self.MARK, {}).get("size", 0)}
 
     def _env(self) -> dict:
-        return {**os.environ, "UV_PYTHON_INSTALL_DIR": str(self.PYS), "UV_CACHE_DIR": str(self.CACHE),
+        # drop PyInstaller's variables so the engine's own Python starts clean
+        base = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEIPASS"))}
+        return {**base, "UV_PYTHON_PREFERENCE": "only-managed", "UV_PYTHON_INSTALL_DIR": str(self.PYS), "UV_CACHE_DIR": str(self.CACHE),
                 "UV_NO_CONFIG": "1", "TORCH_HOME": str(self.MODELS), "PYTHONUNBUFFERED": "1",
                 "PYTHONIOENCODING": "utf-8", "PYTORCH_ENABLE_MPS_FALLBACK": "1"}
 
@@ -847,7 +857,7 @@ class Stems:
             self.HOME.mkdir(parents=True, exist_ok=True)
             uv = self._uv()
             if not self.python().exists():
-                self._step("Getting Python 3.11…", [*uv, "venv", "--python", "3.11", "--seed", str(self.ENV)], 900)
+                self._step("Getting Python 3.11…", [*uv, "venv", "--python", "3.11", "--python-preference", "only-managed", "--seed", str(self.ENV)], 900)
             self._step("Downloading PyTorch and Demucs (a few hundred MB)…",
                        [*uv, "pip", "install", "--python", str(self.python()), *STEMS_PACKAGES], 3600)
             r = self._step("Downloading the stems model…",
