@@ -102,7 +102,17 @@ def main():
     if os.environ.get("E2E_STEMS"):
         r = api("/api/stems", {"ids": [j["id"]]})
         assert r["queued"] == 1, r
-        j = wait(lambda j: j.get("stems") in ("done", "failed"), "stems engine setup and split", timeout=1800)
+        end, last = time.time() + 2400, ""
+        while time.time() < end:
+            st = api("/api/state")
+            j, eng = st["jobs"][0], st["stems_engine"]
+            line = f"stems: engine {eng['status']} ({eng['message']}) · track {j['stems']} {j['stems_progress']:.0%}"
+            if line != last:
+                print(time.strftime("%H:%M:%S"), line, flush=True)
+                last = line
+            if j["stems"] in ("done", "failed") or eng["status"] == "failed":
+                break
+            time.sleep(5)
         assert j["stems"] == "done", (j.get("stems_error"), api("/api/state")["stems_engine"])
         assert len(j["stems_files"]) == 4 and all(os.path.getsize(f) > 44 for f in j["stems_files"]), j["stems_files"]
         print("stems ok:", api("/api/state")["stems_engine"]["device"], [os.path.basename(f) for f in j["stems_files"]])

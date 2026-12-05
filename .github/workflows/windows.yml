@@ -81,7 +81,10 @@ jobs:
 
       - name: Server log
         if: always()
-        run: cat "$LOCALAPPDATA/cloudsound_999/server.log" 2>/dev/null || true
+        run: |
+          cat "$LOCALAPPDATA/cloudsound_999/server.log" 2>/dev/null || true
+          ls -la "$LOCALAPPDATA/cloudsound_999/stems" "$LOCALAPPDATA/cloudsound_999/stems/env/Scripts" 2>/dev/null | head -40 || true
+          cat "$LOCALAPPDATA/cloudsound_999/stems/engine.json" 2>/dev/null || true
 
       - name: Zip
         run: |
