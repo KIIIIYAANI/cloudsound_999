@@ -835,6 +835,8 @@ class Stems:
                 raise RuntimeError("couldn't install uv")
         return [sys.executable, "-m", "uv"]
 
+    # "-P": don't put the worker's folder on the import path. In the Windows app that folder holds
+    # the app's own Python 3.12 modules, which the engine's Python 3.11 must not load.
     def _step(self, msg: str, cmd: list[str], timeout: int):
         self.message = msg
         self.m.touch()
@@ -861,7 +863,7 @@ class Stems:
             self._step("Downloading PyTorch and Demucs (a few hundred MB)…",
                        [*uv, "pip", "install", "--python", str(self.python()), *STEMS_PACKAGES], 3600)
             r = self._step("Downloading the stems model…",
-                           [str(self.python()), str(APP_DIR / "stems_worker.py"), "warmup", "htdemucs"], 1800)
+                           [str(self.python()), "-P", str(APP_DIR / "stems_worker.py"), "warmup", "htdemucs"], 1800)
             self.device = next((ln.split()[1] for ln in r.stdout.splitlines() if ln.startswith("READY")), "cpu")
             self._step("Tidying up…", [*uv, "cache", "clean"], 600)
             shutil.rmtree(self.CACHE, ignore_errors=True)
@@ -934,7 +936,7 @@ class Stems:
             j.stems, j.stems_progress, j.stems_error = "working", 0.0, ""
             self.current = j.id
         self.m.touch()
-        cmd = [str(self.python()), str(APP_DIR / "stems_worker.py"), "split", src, out_dir, prefix, ff or "ffmpeg", model]
+        cmd = [str(self.python()), "-P", str(APP_DIR / "stems_worker.py"), "split", src, out_dir, prefix, ff or "ffmpeg", model]
         if IS_WIN:
             prio = {"creationflags": 0x08000000 | 0x00004000}  # NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
         else:
