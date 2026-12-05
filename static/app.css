@@ -1151,6 +1151,13 @@ th[aria-sort="descending"]::after { content: " ▼"; opacity: 1; color: var(--ac
 .org .o-bpm { width: 130px; font-variant-numeric: tabular-nums; }
 .org .o-key { width: 150px; }
 .org .o-act { width: 44px; text-align: right; }
+.org .o-stems { width: 76px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.org .o-stems .ic { width: auto; padding: 0 6px; }
+.org .o-stems .stems-fail { color: var(--accent); }
+.stems-set { border: var(--border-w) solid var(--rule); border-radius: var(--radius); margin: 14px 0 6px; padding: 4px 12px 8px; }
+.stems-set legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.stems-engine { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.stems-engine .btn:empty { display: none; }
 .org .o-play { margin-right: 6px; opacity: .55; }
 .org tr:hover .o-play, .org tr.playing .o-play { opacity: 1; }
 .org tr.playing .nm::before { content: none; }

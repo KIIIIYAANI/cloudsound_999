@@ -51,11 +51,17 @@ jobs:
           printf 'FFmpeg build: %s\nFrom: https://github.com/BtbN/FFmpeg-Builds/releases (source: https://ffmpeg.org/download.html)\n' "$asset" > tools/FFMPEG-SOURCE.txt
           tools/ffmpeg.exe -hide_banner -encoders | grep -E 'libmp3lame|libopus|flac'
           tools/yt-dlp.exe --version
+          # uv sets up the optional stems engine (Python + PyTorch + Demucs) when a user first asks for stems
+          curl -sSL -o tools-dl/uv.zip https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip
+          unzip -q -o tools-dl/uv.zip -d tools-dl/uv
+          cp "$(find tools-dl/uv -name uv.exe | head -1)" tools/uv.exe
+          curl -sSL -o tools/LICENSE-uv.txt https://raw.githubusercontent.com/astral-sh/uv/main/LICENSE-MIT
+          tools/uv.exe --version
 
       - name: Build app (PyInstaller)
         run: |
           pyinstaller --noconfirm --clean --windowed --name cloudsound_999 --icon win/icon.ico \
-            --paths . --add-data "static;static" --add-data "mobile;mobile" --add-data "VERSION;." \
+            --paths . --add-data "static;static" --add-data "mobile;mobile" --add-data "VERSION;." --add-data "stems_worker.py;." \
             --hidden-import server --hidden-import analyze --collect-submodules uvicorn \
             win/launcher.py
           cp -r tools dist/cloudsound_999/tools
@@ -63,10 +69,11 @@ jobs:
           cp LICENSE dist/cloudsound_999/LICENSE.txt
           ls dist/cloudsound_999
 
-      - name: End-to-end test (download, pause/resume, BPM analysis, playback)
+      - name: End-to-end test (download, pause/resume, BPM analysis, playback, stems)
         env:
           CS999_NO_WINDOW: "1"
           CS999_TEST_HOSTS: 127.0.0.1
+          E2E_STEMS: "1"
         run: |
           ./dist/cloudsound_999/cloudsound_999.exe &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:9990/api/health >/dev/null && break; sleep 1; done

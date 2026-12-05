@@ -44,6 +44,10 @@ Paste SoundCloud links, watch them download in a torrent-style transfer list, th
 - BPM and key come from your DJ software's tags when present (Mixed In Key, rekordbox, Serato, Traktor, Mixxx). Otherwise they're detected with Essentia, cross-checked by several algorithms; uncertain results are flagged with `?`.
 - A BPM range setting fixes half- and double-time readings, with presets for hip-hop, house/techno, drum & bass and hardcore.
 
+**Stems**
+- Split any track into vocals, drums, bass and the rest (or 6 stems with guitar and piano), on your own computer, with Demucs. One click in Organize, or automatically after every download.
+- The stems engine downloads once, only if you ask for stems (under 1 GB on disk). Apple Silicon Macs use the GPU.
+
 **Seven skins**
 Matrix · LymeWire · Napsterr · HotFries · JoeKool · POSTAL · Noir. Switch with ⌘1–⌘7.
 
@@ -95,6 +99,8 @@ Only download audio you have the right to: tracks the artist has made downloadab
 See [whop.md](whop.md) for the full step-by-step guide, copy and images (`dist/whop/`).
 
 ## Changelog snippet (for an itch.io devlog / Whop update)
+
+**3.2.0:** split any download into stems (vocals, drums, bass, other; or 6 stems), locally with Demucs.
 
 **3.1.0:** cloudsound_999 now runs on Windows 10/11, with everything included.
 

@@ -14,7 +14,8 @@ Tip: right-click cloudsound_999.exe > Show more options > Send to > Desktop (cre
 shortcut), or pin it to Start.
 
 INCLUDED
-yt-dlp (downloading) and FFmpeg (conversion, tags, cover art) are in the "tools" folder.
+yt-dlp (downloading), FFmpeg (conversion, tags, cover art) and uv (sets up the optional
+stems engine) are in the "tools" folder.
 You don't need to install anything else. yt-dlp updates itself about once a week so
 SoundCloud keeps working.
 
@@ -23,6 +24,11 @@ USING IT
   also drop links onto the window.
 - Completed tracks play in the built-in player. The Organize tab lists title, artist,
   BPM and key (Camelot), sortable by any column. Search with Ctrl+F.
+- Stems: in Organize, click Split (or right-click a track > Split into stems) to get
+  vocals, drums, bass and the rest as WAV files in a "Stems" folder next to the track.
+  The first time, the app asks to download its stems engine (Demucs, a few hundred MB,
+  under 1 GB on disk, in %LOCALAPPDATA%\cloudsound_999\stems). It runs on the CPU and
+  takes a few minutes per track. Settings > Stems can remove it again.
 - Skins: User menu, or Ctrl+1 to Ctrl+7.
 - Your music goes to Music\cloudsound_999. Change it with Folder... or in Settings.
 - BPM/key: values already written by DJ software (Mixed In Key, rekordbox, Serato...)

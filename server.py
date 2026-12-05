@@ -56,7 +56,10 @@ DEFAULT_SETTINGS = {
     "embed_metadata": True,
     "rate_limit_kb": 0,  # per-download cap in KB/s; 0 = unlimited
     "bpm_range": "78-155",  # detected tempos are doubled/halved into this range (like DJ software)
+    "stems_auto": False,    # split every finished download into stems
+    "stems_model": "htdemucs",  # htdemucs (4 stems) | htdemucs_6s (adds guitar and piano)
 }
+STEMS_MODELS = ["htdemucs", "htdemucs_6s"]
 BPM_RANGES = ["70-140", "78-155", "88-175", "100-200", "off"]
 ANALYSIS_VERSION = 2
 
@@ -188,7 +191,8 @@ class Job:
     FIELDS = ("id", "url", "title", "title_guess", "status", "progress", "downloaded", "size",
               "speed", "eta", "error", "files", "final_path", "added", "output_dir", "pid",
               "artist", "bpm", "key", "camelot", "analysis", "bpm_manual",
-              "bpm_raw", "bpm_conf", "bpm_src", "key_conf", "key_src", "analysis_v")
+              "bpm_raw", "bpm_conf", "bpm_src", "key_conf", "key_src", "analysis_v",
+              "stems", "stems_progress", "stems_files", "stems_error")
 
     def __init__(self, url: str, title: str = "", output_dir: str = ""):
         self.id = uuid.uuid4().hex[:10]
@@ -219,6 +223,10 @@ class Job:
         self.key_conf = ""      # high (3 key profiles agree) | ok (2) | low (none)
         self.key_src = ""       # auto | tag
         self.analysis_v = 0     # bumped when the analyser improves, so old results are redone
+        self.stems = ""         # "" | queued | working | done | failed
+        self.stems_progress = 0.0
+        self.stems_files: list[str] = []
+        self.stems_error = ""
         self.proc: Optional[subprocess.Popen] = None
         self.stopping = False  # set when we kill the process on purpose
 
@@ -253,6 +261,8 @@ class Manager:
             if j.status not in FINAL:  # processes died with the last run
                 j.status = "paused"
                 j.speed = j.eta = None
+            if j.stems == "working":   # the app quit mid-split: split it again
+                j.stems, j.stems_progress = "queued", 0.0
             self.jobs[j.id] = j
             self.order.append(j.id)
         self._last_save = 0.0
@@ -276,6 +286,7 @@ class Manager:
                 "settings": self.settings,
                 "notice": self.notice,
                 "analyzer": getattr(globals().get("analyzer"), "status", "checking"),
+                "stems_engine": globals()["stems"].info() if "stems" in globals() else {"status": "checking"},
                 "totals": {
                     "speed": sum(j["speed"] or 0 for j in jobs if j["status"] == "downloading"),
                     "active": sum(1 for j in jobs if j["status"] in ACTIVE),
@@ -301,6 +312,12 @@ class Manager:
             for k in ("embed_thumbnail", "embed_metadata"):
                 if k in patch:
                     self.settings[k] = bool(patch[k])
+            if "stems_auto" in patch:
+                self.settings["stems_auto"] = bool(patch["stems_auto"])
+            if "stems_model" in patch:
+                if patch["stems_model"] not in STEMS_MODELS:
+                    raise HTTPException(400, "Unknown stems model")
+                self.settings["stems_model"] = patch["stems_model"]
             if "bpm_range" in patch:
                 if patch["bpm_range"] not in BPM_RANGES:
                     raise HTTPException(400, "Unknown BPM range")
@@ -506,6 +523,9 @@ class Manager:
                 j.analysis = ""
                 if "analyzer" in globals():
                     analyzer.wake.set()
+                if self.settings.get("stems_auto") and "stems" in globals():
+                    j.stems, j.stems_progress, j.stems_error = "queued", 0.0, ""
+                    globals()["stems"].wake.set()
             else:
                 j.status = "error"
                 j.error = last_err or f"yt-dlp exited with code {code}"
@@ -563,6 +583,8 @@ class Manager:
                     j.stopping = True
                     self._signal(j, "cont")
                     self._signal(j, "kill")
+                if "stems" in globals():
+                    globals()["stems"].cancel(j.id)
                 if delete_files:
                     threading.Thread(target=self._delete_files, args=(j,), daemon=True).start()
             self.touch(save=True)
@@ -581,10 +603,17 @@ class Manager:
             stem = os.path.splitext(f)[0]
             for ext in (".jpg", ".png", ".webp", ".temp.mp3", ".temp.m4a"):
                 targets.add(stem + ext)
+        targets.update(j.stems_files or [])
         for t in targets:
             try:
                 if os.path.isfile(t):
                     os.remove(t)
+            except OSError:
+                pass
+        for d in {os.path.dirname(f) for f in (j.stems_files or [])}:
+            try:
+                os.rmdir(d)  # only if it is now empty
+                os.rmdir(os.path.dirname(d))
             except OSError:
                 pass
 
@@ -740,6 +769,198 @@ class Analyzer:
 analyzer = Analyzer(mgr)
 
 
+# ---------------------------------------------------------------- stems (Demucs)
+STEMS_VERSION = 1  # bump to reinstall the engine when the pinned packages change
+STEMS_PACKAGES = ["torch==2.7.1", "torchaudio==2.7.1", "demucs==4.0.1", "numpy<2"]
+
+
+class Stems:
+    """Splits finished tracks into stems (vocals, drums, bass, other…) with Demucs, one at a time.
+
+    The engine (Python 3.11 + PyTorch + Demucs, under 1 GB) is not shipped with the app: it is set up
+    once, on request, in its own folder in the app's data directory, using uv. Stems are 16-bit WAVs in
+    a "Stems/<track>" folder next to the track.
+    """
+    HOME = DATA_DIR / "stems"
+    ENV, PYS, CACHE, MODELS = HOME / "env", HOME / "python", HOME / "cache", HOME / "models"
+    MARK = HOME / "engine.json"
+
+    def __init__(self, m: "Manager"):
+        self.m = m
+        self.status = "ready" if self._installed() else "missing"   # missing | installing | ready | failed
+        self.message = ""
+        self.device = load_json(self.MARK, {}).get("device", "")
+        self.proc: Optional[subprocess.Popen] = None
+        self.current: Optional[str] = None
+        self.wake = threading.Event()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    # -- engine
+    def python(self) -> Path:
+        return self.ENV / ("Scripts/python.exe" if IS_WIN else "bin/python")
+
+    def _installed(self) -> bool:
+        return self.python().exists() and load_json(self.MARK, {}).get("version") == STEMS_VERSION
+
+    def info(self) -> dict:
+        return {"status": self.status, "message": self.message, "device": self.device,
+                "size": load_json(self.MARK, {}).get("size", 0)}
+
+    def _env(self) -> dict:
+        return {**os.environ, "UV_PYTHON_INSTALL_DIR": str(self.PYS), "UV_CACHE_DIR": str(self.CACHE),
+                "UV_NO_CONFIG": "1", "TORCH_HOME": str(self.MODELS), "PYTHONUNBUFFERED": "1",
+                "PYTHONIOENCODING": "utf-8", "PYTORCH_ENABLE_MPS_FALLBACK": "1"}
+
+    def _uv(self) -> list[str]:
+        tool = which("uv")
+        if tool:
+            return [tool]
+        if FROZEN:
+            raise RuntimeError("uv is missing from the app's tools folder")
+        # running from source / the Mac app: add uv to the app's own virtualenv
+        if subprocess.run([sys.executable, "-m", "uv", "--version"], capture_output=True, **NO_WINDOW).returncode != 0:
+            r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "uv"], capture_output=True,
+                               timeout=600, stdin=subprocess.DEVNULL, **NO_WINDOW)
+            if r.returncode != 0:
+                raise RuntimeError("couldn't install uv")
+        return [sys.executable, "-m", "uv"]
+
+    def _step(self, msg: str, cmd: list[str], timeout: int):
+        self.message = msg
+        self.m.touch()
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout, env=self._env(),
+                           stdin=subprocess.DEVNULL, **TEXT_IO, **NO_WINDOW)
+        if r.returncode != 0:
+            tail = (r.stderr or r.stdout or "").strip().splitlines()[-3:]
+            raise RuntimeError(f"{msg.rstrip('…')} failed: " + " / ".join(tail))
+        return r
+
+    def install(self):
+        if self.status in ("installing", "ready"):
+            return
+        self.status, self.message = "installing", "Starting…"
+        self.m.touch()
+        threading.Thread(target=self._install, daemon=True).start()
+
+    def _install(self):
+        try:
+            self.HOME.mkdir(parents=True, exist_ok=True)
+            uv = self._uv()
+            if not self.python().exists():
+                self._step("Getting Python 3.11…", [*uv, "venv", "--python", "3.11", "--seed", str(self.ENV)], 900)
+            self._step("Downloading PyTorch and Demucs (a few hundred MB)…",
+                       [*uv, "pip", "install", "--python", str(self.python()), *STEMS_PACKAGES], 3600)
+            r = self._step("Downloading the stems model…",
+                           [str(self.python()), str(APP_DIR / "stems_worker.py"), "warmup", "htdemucs"], 1800)
+            self.device = next((ln.split()[1] for ln in r.stdout.splitlines() if ln.startswith("READY")), "cpu")
+            self._step("Tidying up…", [*uv, "cache", "clean"], 600)
+            shutil.rmtree(self.CACHE, ignore_errors=True)
+            size = sum(f.stat().st_size for f in self.HOME.rglob("*") if f.is_file() and not f.is_symlink())
+            atomic_write(self.MARK, {"version": STEMS_VERSION, "device": self.device, "size": size,
+                                     "installed": time.time()})
+            self.status, self.message = "ready", ""
+        except Exception as e:  # noqa: BLE001
+            self.status, self.message = "failed", str(e)[:400]
+        self.m.touch()
+        self.wake.set()
+
+    def uninstall(self):
+        if self.status == "installing":
+            raise HTTPException(409, "The stems engine is still installing")
+        self.cancel(self.current)
+        shutil.rmtree(self.HOME, ignore_errors=True)
+        self.status, self.message, self.device = "missing", "", ""
+        self.m.touch()
+
+    # -- queue
+    def queue(self, ids: list[str]) -> int:
+        n = 0
+        with self.m.lock:
+            for i in ids:
+                j = self.m.jobs.get(i)
+                if j and j.status == "done" and j.final_path and os.path.isfile(j.final_path) \
+                        and j.stems not in ("queued", "working"):
+                    j.stems, j.stems_progress, j.stems_error = "queued", 0.0, ""
+                    n += 1
+        if n and self.status in ("missing", "failed"):
+            self.install()
+        self.m.touch(save=True)
+        self.wake.set()
+        return n
+
+    def cancel(self, job_id: Optional[str]):
+        if job_id and job_id == self.current and self.proc and self.proc.poll() is None:
+            try:
+                self.proc.kill()
+            except OSError:
+                pass
+
+    def _next(self) -> Optional[Job]:
+        with self.m.lock:
+            for i in self.m.order:
+                j = self.m.jobs[i]
+                if j.stems == "queued":
+                    if j.status == "done" and j.final_path and os.path.isfile(j.final_path):
+                        return j
+                    j.stems, j.stems_error = "failed", "The track's file is missing"
+        return None
+
+    def _run(self):
+        while True:
+            j = self._next() if self.status == "ready" else None
+            if not j:
+                self.wake.wait(5)
+                self.wake.clear()
+                continue
+            self._split(j)
+
+    def _split(self, j: Job):
+        ff = which("ffmpeg")
+        src = j.final_path
+        prefix = re.sub(r"\s*\[[^\]]+\]$", "", Path(src).stem).strip() or "track"
+        out_dir = str(Path(src).parent / "Stems" / prefix)
+        model = self.m.settings.get("stems_model", "htdemucs")
+        with self.m.lock:
+            j.stems, j.stems_progress, j.stems_error = "working", 0.0, ""
+            self.current = j.id
+        self.m.touch()
+        cmd = [str(self.python()), str(APP_DIR / "stems_worker.py"), "split", src, out_dir, prefix, ff or "ffmpeg", model]
+        if IS_WIN:
+            prio = {"creationflags": 0x08000000 | 0x00004000}  # NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+        else:
+            cmd, prio = ["nice", "-n", "10", *cmd], {}
+        files, last = [], ""
+        try:
+            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                         env=self._env(), bufsize=1, **TEXT_IO, **prio)
+            for line in self.proc.stdout:  # type: ignore[union-attr]
+                line = line.strip()
+                if line.startswith("PROGRESS "):
+                    j.stems_progress = min(0.99, float(line.split()[1]))
+                    self.m.touch()
+                elif line.startswith("DONE "):
+                    files = [f for f in line[5:].split("|") if f]
+                elif line.startswith("DEVICE "):
+                    self.device = line.split()[1]
+                elif line:
+                    last = line
+            code = self.proc.wait()
+        except (OSError, ValueError) as e:
+            code, last = -1, str(e)
+        with self.m.lock:
+            self.current, self.proc = None, None
+            if j.id not in self.m.jobs:
+                return  # removed while splitting
+            if code == 0 and files:
+                j.stems, j.stems_progress, j.stems_files = "done", 1.0, files
+            else:
+                j.stems, j.stems_error = "failed", (last or f"stems worker exited with code {code}")[-300:]
+        self.m.touch(save=True)
+
+
+stems = Stems(mgr)
+
+
 class AddBody(BaseModel):
     urls: list[str]
 
@@ -807,6 +1028,37 @@ def reanalyze(body: IdsBody):
                 j.analysis, j.bpm_manual = "", False
     analyzer.wake.set()
     mgr.touch(save=True)
+    return {"ok": True}
+
+
+@app.post("/api/stems")
+def stems_split(body: IdsBody):
+    """Queue finished tracks for stem splitting (sets up the stems engine first if needed)."""
+    return {"queued": stems.queue(body.ids), "engine": stems.info()}
+
+
+@app.post("/api/stems/install")
+def stems_install():
+    stems.install()
+    return stems.info()
+
+
+@app.post("/api/stems/uninstall")
+def stems_uninstall():
+    stems.uninstall()
+    return stems.info()
+
+
+@app.post("/api/stems/reveal")
+def stems_reveal(body: IdsBody):
+    j = mgr.jobs.get(body.ids[0]) if body.ids else None
+    files = [f for f in (j.stems_files if j else []) if os.path.exists(f)]
+    if not files:
+        raise HTTPException(404, "No stems for this track yet")
+    if sys.platform == "darwin":
+        subprocess.run(["open", "-R", files[0]])
+    elif IS_WIN:
+        subprocess.Popen(f'explorer /select,"{os.path.normpath(files[0])}"')
     return {"ok": True}
 
 

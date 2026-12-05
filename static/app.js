@@ -471,6 +471,7 @@ function renderOrg(jobs) {
         <td class="o-artist"></td>
         <td class="o-bpm"><span class="bpm-v" title="Double-click to type a BPM"></span><span class="bpm-x"><button class="ic" data-org="half" title="Halve BPM">½</button><button class="ic" data-org="double" title="Double BPM">×2</button></span></td>
         <td class="o-key"><span class="cam"></span><span class="key-name"></span></td>
+        <td class="o-stems"></td>
         <td class="o-act"><button class="ic" data-org="reanalyze" title="Analyse again">↻</button></td>`;
     }
     existing.delete(j.id);
@@ -507,8 +508,67 @@ function renderOrg(jobs) {
       : j.key_conf === "high" ? "All three key profiles agree"
       : j.key_conf === "ok" ? "Two of three key profiles agree"
       : j.key_conf === "low" ? "Uncertain: the key profiles disagreed" : "";
+    renderStemsCell(tr.querySelector(".o-stems"), j);
   });
   existing.forEach((tr) => tr.remove());
+}
+
+// ---------------------------------------------------------------- stems
+const STEM_NAMES = (j) => (j.stems_files || []).map((f) => (/\(([^()]+)\)\.wav$/i.exec(f) || [])[1]).filter(Boolean);
+function renderStemsCell(td, j) {
+  const eng = (state.stems_engine || {}).status;
+  let html, title;
+  if (j.stems === "working") { html = `<span>${Math.round((j.stems_progress || 0) * 100)}%</span>`; title = "Splitting into stems…"; }
+  else if (j.stems === "queued") { html = "<span>…</span>"; title = eng === "installing" ? "Waiting for the stems engine to finish setting up" : "Waiting to be split"; }
+  else if (j.stems === "done") { html = `<button class="ic" data-org="show-stems">✓ ${(j.stems_files || []).length}</button>`; title = "Stems: " + STEM_NAMES(j).join(", ") + " · click to show them"; }
+  else if (j.stems === "failed") { html = `<button class="ic stems-fail" data-org="stems">✕ retry</button>`; title = "Splitting failed: " + (j.stems_error || "unknown error"); }
+  else { html = `<button class="ic" data-org="stems">Split</button>`; title = "Split into vocals, drums, bass and the rest"; }
+  if (td.dataset.html !== html) { td.innerHTML = html; td.dataset.html = html; }
+  td.title = title;
+}
+
+// asks once before the ~1 GB engine download; resolves true when splitting may go ahead
+function confirmStemsSetup() {
+  const st = (state.stems_engine || {}).status;
+  if (st === "ready" || st === "installing") return Promise.resolve(true);
+  const dlg = $("#stemsDlg");
+  return new Promise((res) => { dlg.onclose = () => res(dlg.returnValue === "ok"); dlg.showModal(); });
+}
+
+async function splitStems(ids) {
+  ids = ids.filter((i) => { const j = state.jobs.find((x) => x.id === i); return j && j.status === "done"; });
+  if (!ids.length) { toast("Only finished downloads can be split into stems."); return; }
+  if (!(await confirmStemsSetup())) return;
+  const r = await api("/api/stems", { ids });
+  const n = r.queued;
+  toast(!n ? "Already splitting." : r.engine.status === "installing"
+    ? `Setting up the stems engine, then splitting ${n} track${n === 1 ? "" : "s"}…`
+    : `Splitting ${n} track${n === 1 ? "" : "s"} into stems…`);
+}
+
+let lastEngine = null;
+function renderStems() {
+  const e = state.stems_engine || {}, sb = $("#sbStems");
+  const work = state.jobs.filter((j) => j.stems === "working"), queued = state.jobs.filter((j) => j.stems === "queued").length;
+  let txt = "";
+  if (e.status === "installing") txt = "Stems: " + (e.message || "setting up…");
+  else if (e.status === "failed" && queued) txt = "Stems: setup failed (see Settings)";
+  else if (work.length) txt = `Stems: ${Math.round((work[0].stems_progress || 0) * 100)}%` + (queued ? ` · ${queued} waiting` : "");
+  else if (queued && e.status === "ready") txt = `Stems: ${queued} waiting`;
+  sb.hidden = !txt; sb.textContent = txt; sb.title = e.status === "failed" ? e.message || "" : "";
+  if (lastEngine && lastEngine !== e.status) {
+    if (e.status === "ready" && lastEngine === "installing") toast("Stems engine ready" + (e.device === "mps" ? " (using the Apple GPU)." : e.device === "cuda" ? " (using the GPU)." : "."));
+    if (e.status === "failed") toast("Stems setup failed: " + (e.message || "unknown error"));
+  }
+  lastEngine = e.status;
+  if (!$("#settingsDlg").open) return;
+  const size = e.size ? ` (${(e.size / 1e9).toFixed(1)} GB)` : "";
+  $("#stemsEngineText").textContent = {
+    ready: `Engine installed${size}${e.device ? " · " + { mps: "Apple GPU", cuda: "NVIDIA GPU", cpu: "CPU" }[e.device] : ""}.`,
+    installing: e.message || "Setting up…",
+    failed: "Setup failed: " + (e.message || "unknown error"),
+  }[e.status] || "Engine not installed. It downloads (a few hundred MB) the first time you split a track.";
+  if (!$("#stemsEngineBtn").dataset.armed) $("#stemsEngineBtn").textContent = { ready: "Remove engine" + size, failed: "Try again", missing: "Install now" }[e.status] || "";
 }
 
 function render() {
@@ -576,6 +636,7 @@ function render() {
   const an = state.analyzer, todo = state.jobs.filter((j) => j.status === "done" && !j.analysis).length;
   $("#sbAnalyzer").textContent = { installing: "BPM/key: installing analyser…", unavailable: "BPM/key: unavailable", checking: "" }[an]
     ?? (todo ? `BPM/key: analysing ${todo}…` : `BPM/key: ${an === "essentia" ? "Essentia" : "basic"}`);
+  renderStems();
   const all = $("#selAll");
   all.checked = jobs.length > 0 && jobs.every((j) => selected.has(j.id));
   all.indeterminate = !all.checked && jobs.some((j) => selected.has(j.id));
@@ -635,6 +696,8 @@ async function cmd(name, ids) {
         break;
       }
       case "remove": if (ids.length) await confirmRemove(ids); break;
+      case "stems": await splitStems(ids); break;
+      case "show-stems": if (ids.length) await api("/api/stems/reveal", { ids: ids.slice(0, 1) }); break;
     }
   } catch (e) { toast(e.message); }
 }
@@ -682,9 +745,13 @@ async function openSettings() {
   $("#setMeta").checked = !!s.embed_metadata;
   $("#setThumb").checked = !!s.embed_thumbnail;
   $("#setBpmRange").value = s.bpm_range || "78-155";
+  $("#setStemsAuto").checked = !!s.stems_auto;
+  $("#setStemsModel").value = s.stems_model || "htdemucs";
   const dlg = $("#settingsDlg");
   dlg.onclose = async () => {
     if (dlg.returnValue !== "ok") return;
+    let auto = $("#setStemsAuto").checked;
+    if (auto && !s.stems_auto && !(await confirmStemsSetup())) auto = false;
     try {
       await api("/api/settings", {
         output_dir: $("#setFolder").value,
@@ -694,10 +761,34 @@ async function openSettings() {
         embed_metadata: $("#setMeta").checked,
         embed_thumbnail: $("#setThumb").checked,
         bpm_range: $("#setBpmRange").value,
+        stems_auto: auto,
+        stems_model: $("#setStemsModel").value,
       });
+      if (auto && ["missing", "failed"].includes((state.stems_engine || {}).status)) await api("/api/stems/install", {});
     } catch (e) { toast(e.message); }
   };
   dlg.showModal();
+  renderStems();
+}
+
+async function stemsEngineAction() {
+  const st = (state.stems_engine || {}).status;
+  try {
+    if (st === "ready") {
+      const b = $("#stemsEngineBtn");
+      if (!b.dataset.armed) {  // click twice to remove (no native confirm() in the Mac app's web view)
+        b.dataset.armed = "1"; b.textContent = "Click again to remove";
+        setTimeout(() => { delete b.dataset.armed; renderStems(); }, 4000);
+        return;
+      }
+      delete b.dataset.armed;
+      state.stems_engine = await api("/api/stems/uninstall", {});
+      toast("Stems engine removed.");
+    } else if (st === "missing" || st === "failed") {
+      state.stems_engine = await api("/api/stems/install", {});
+    }
+  } catch (e) { toast(e.message); }
+  renderStems();
 }
 
 let toastTimer;
@@ -763,6 +854,7 @@ function wire() {
     m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 8) + "px";
     m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + "px";
   });
+  $("#stemsEngineBtn").addEventListener("click", stemsEngineAction);
   $("#ctx").addEventListener("click", (e) => {
     const b = e.target.closest("[data-cmd]"); if (!b) return;
     $("#ctx").hidden = true; cmd(b.dataset.cmd);
@@ -795,6 +887,8 @@ function wire() {
         if (b.dataset.org === "half" && j.bpm) await api("/api/meta", { id, bpm: j.bpm / 2 });
         if (b.dataset.org === "double" && j.bpm) await api("/api/meta", { id, bpm: j.bpm * 2 });
         if (b.dataset.org === "reanalyze") { await api("/api/meta", { id, reanalyze: true }); toast("Analysing again…"); }
+        if (b.dataset.org === "stems") await splitStems([id]);
+        if (b.dataset.org === "show-stems") await api("/api/stems/reveal", { ids: [id] });
       } catch (err) { toast(err.message); }
       return;
     }

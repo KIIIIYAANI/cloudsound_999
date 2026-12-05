@@ -5,6 +5,7 @@ download (rate-limited) → pause (bytes stop growing) → resume → done → B
 
 The app must be started with CS999_TEST_HOSTS=127.0.0.1 so it accepts the local URL.
 Usage: python tests/e2e.py <app url> <ffmpeg path>
+Set E2E_STEMS=1 to also set up the stems engine (downloads several hundred MB) and split the track into stems.
 """
 import functools
 import http.server
@@ -98,9 +99,18 @@ def main():
         assert r.status == 206 and len(r.read()) == 1024
     print("playback ok: range request served")
 
+    if os.environ.get("E2E_STEMS"):
+        r = api("/api/stems", {"ids": [j["id"]]})
+        assert r["queued"] == 1, r
+        j = wait(lambda j: j.get("stems") in ("done", "failed"), "stems engine setup and split", timeout=1800)
+        assert j["stems"] == "done", (j.get("stems_error"), api("/api/state")["stems_engine"])
+        assert len(j["stems_files"]) == 4 and all(os.path.getsize(f) > 44 for f in j["stems_files"]), j["stems_files"]
+        print("stems ok:", api("/api/state")["stems_engine"]["device"], [os.path.basename(f) for f in j["stems_files"]])
+
     api("/api/remove", {"ids": [j["id"]], "delete_files": True})
     time.sleep(2)
     assert not os.path.exists(j["final_path"]), "file not deleted"
+    assert not any(os.path.exists(f) for f in j.get("stems_files") or []), "stems not deleted"
     print("remove ok\nALL PASSED")
 
 
