@@ -257,6 +257,7 @@
             <th class="o-artist sortable" data-sort="artist">Artist</th>
             <th class="o-bpm sortable" data-sort="bpm">BPM</th>
             <th class="o-key sortable" data-sort="key">Key</th>
+            <th class="o-stems" title="Split a track into vocals, drums, bass and the rest">Stems</th>
             <th class="o-act"></th>
           </tr>
         </thead>
@@ -275,6 +276,7 @@
     <span class="sb-item" id="sbFolder" title="Download folder"></span>
     <span class="sb-item" id="sbConf"></span>
     <span class="grow"></span>
+    <span class="sb-item" id="sbStems" hidden></span>
     <span class="sb-item" id="sbAnalyzer"></span>
     <span class="sb-item" id="sbTools"></span>
     <span class="sb-item sb-speed" id="sbSpeed"></span>
@@ -287,6 +289,8 @@
   <li><button class="menu-item" data-cmd="pause">Pause download</button></li>
   <li><button class="menu-item" data-cmd="reveal">Show in Finder</button></li>
   <li><button class="menu-item" data-cmd="reanalyze">Analyse BPM/key again</button></li>
+  <li><button class="menu-item" data-cmd="stems">Split into stems</button></li>
+  <li><button class="menu-item" data-cmd="show-stems">Show stems</button></li>
   <li><button class="menu-item" data-cmd="copy">Copy URL</button></li>
   <li><hr></li>
   <li><button class="menu-item" data-cmd="remove">Remove…</button></li>
@@ -337,10 +341,34 @@
     </label>
     <label class="check"><input type="checkbox" id="setMeta"> Embed metadata (title, artist, date)</label>
     <label class="check"><input type="checkbox" id="setThumb"> Embed cover art</label>
+    <fieldset class="stems-set">
+      <legend>Stems</legend>
+      <label class="check"><input type="checkbox" id="setStemsAuto"> Split every finished download into stems</label>
+      <label class="field">Stems to make
+        <select id="setStemsModel">
+          <option value="htdemucs">4 stems · vocals, drums, bass, other</option>
+          <option value="htdemucs_6s">6 stems · adds guitar and piano (other is less clean)</option>
+        </select>
+      </label>
+      <p class="fine stems-engine"><span id="stemsEngineText"></span> <button type="button" class="btn small" id="stemsEngineBtn"></button></p>
+    </fieldset>
     <p class="fine">Only download audio you have the rights to — tracks the artist made downloadable, Creative Commons work, or your own uploads.</p>
     <div class="dlg-actions">
       <button class="btn" value="cancel">Cancel</button>
       <button class="btn primary" value="ok">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="stemsDlg" class="dlg">
+  <form method="dialog">
+    <h2>Set up stem splitting?</h2>
+    <p>Splitting tracks into stems uses Demucs, a free AI model from Meta that runs on your own computer. Nothing is uploaded.</p>
+    <p>The app downloads it once: a few hundred MB (Python, PyTorch, Demucs and the model). It uses under 1 GB of disk space. You can remove it again in Settings.</p>
+    <p class="fine">A 4-minute track takes about 1 minute on an Apple Silicon Mac, and a few minutes on most PCs. Stems are saved as WAV files in a “Stems” folder next to the track.</p>
+    <div class="dlg-actions">
+      <button class="btn" value="cancel">Not now</button>
+      <button class="btn primary" value="ok">Download and set up</button>
     </div>
   </form>
 </dialog>

@@ -146,12 +146,17 @@ The first launch takes about a minute while the app installs its Python packages
   - A number like `128` matches BPM within ±1.5, and `120-130` is a BPM range.
   - `8A` matches a Camelot key. `Fm`, `F#min`, `Abmaj` or `F minor` match a musical key.
   - Combine them, e.g. `morphics 84-90 minor`.
+- **Stems:** split a finished track into **vocals, drums, bass and other** (or 6 stems, adding guitar and piano) with the **Split** button in Organize's Stems column, or right-click → *Split into stems*.
+  - Stems are 16-bit WAVs in `Stems/<track name>/` next to the track, named `<track> (Vocals).wav` etc. **✓ 4** (or right-click → *Show stems*) opens the folder.
+  - The separation is [Demucs](https://github.com/facebookresearch/demucs) `htdemucs` (or `htdemucs_6s`), running locally. Its engine (Python 3.11, PyTorch, Demucs and the model) isn't shipped with the app: the first time you ask for stems, the app asks, then sets it up with [uv](https://github.com/astral-sh/uv) in its data folder (`stems/`, under 1 GB). Settings → Stems shows it and can remove it.
+  - Apple Silicon Macs use the GPU (a 4-minute track takes about a minute); other machines use the CPU and take a few minutes per track. One track is split at a time, at low priority.
 - **Settings** (user menu → Settings…):
   - Download folder: use **Browse…** for the native macOS picker, or type a path.
   - Simultaneous downloads: 1–8.
   - Speed limit per download in KB/s (0 = unlimited), passed to yt-dlp as `--limit-rate`.
   - Audio format: *Original* (no re-encode), MP3, M4A, Opus, FLAC, or WAV.
   - Embed metadata and cover art on or off.
+  - Stems: split every finished download automatically, 4 or 6 stems, and the stems engine (install / remove).
 
   Settings persist in `.state/settings.json`, and the queue persists in `.state/jobs.json`.
 - **Files** are named `Uploader - Title [id].ext`.
@@ -188,13 +193,15 @@ browser (static/index.html + app.js + app.css)
    │  GET  /api/art/{id}    ← embedded cover art, extracted once with ffmpeg and cached in .state/art/
    │  POST /api/meta        ← set a BPM by hand, or re-analyse a track
    │  POST /api/reanalyze   ← re-read tags / re-detect BPM and key for several tracks
+   │  POST /api/stems       ← split tracks into stems (install | uninstall | reveal)
    ▼
 server.py (FastAPI)
    ├─ scheduler thread: starts queued jobs up to the concurrency limit
    ├─ one `yt-dlp` process per job (own process group → SIGSTOP/SIGCONT for pause)
    │    --progress-template "download:CSPROG\t…"   ← parsed for bytes/total/speed/ETA
    │    -x --audio-format … --embed-metadata --embed-thumbnail --continue
-   └─ `yt-dlp --flat-playlist -J` to expand playlists into rows
+   ├─ `yt-dlp --flat-playlist -J` to expand playlists into rows
+   └─ stems thread: one `stems_worker.py` at a time in the separate stems environment (Demucs)
 ```
 
 ## Files
@@ -204,6 +211,7 @@ cloudsound_999/
 ├─ run.sh            one-command launcher
 ├─ server.py         FastAPI backend + yt-dlp job manager + analysis worker
 ├─ analyze.py        BPM / key analysis of one file (tags, Essentia, or a NumPy fallback)
+├─ stems_worker.py   splits one file into stems with Demucs (runs in the stems environment)
 ├─ VERSION           release version (used by the server and the app build)
 ├─ CHANGELOG.md      release notes
 ├─ macapp/           native app source, build_app.sh, make_share_zip.sh, make_release.sh
@@ -230,6 +238,8 @@ cloudsound_999 doesn't bundle these tools. It uses the copies installed on the u
 | [FastAPI](https://fastapi.tiangolo.com) / [Uvicorn](https://www.uvicorn.org) | local server | MIT / BSD-3 |
 | [Essentia](https://essentia.upf.edu) | BPM and key detection | AGPL-3.0 |
 | [NumPy](https://numpy.org) | fallback analyser | BSD-3 |
+| [Demucs](https://github.com/facebookresearch/demucs) + [PyTorch](https://pytorch.org) | stem separation (downloaded on request) | MIT / BSD-3 |
+| [uv](https://github.com/astral-sh/uv) | sets up the stems environment | MIT / Apache-2.0 |
 
 ## License
 

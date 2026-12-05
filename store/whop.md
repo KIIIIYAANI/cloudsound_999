@@ -70,6 +70,8 @@ cloudsound_999 downloads SoundCloud tracks, playlists and profiles to your compu
 
 **Organize:** a DJ tab listing title, artist, BPM and key as colour-coded Camelot badges. Sort by any column (key sorting follows the Camelot wheel), and search by name, BPM range or key. BPM and key written by Mixed In Key, rekordbox, Serato or Traktor are read first; otherwise the app detects them.
 
+**Stems:** split any track into vocals, drums, bass and the rest (or 6 stems), on your own computer. The stems engine downloads once, only when you first ask for it.
+
 **Seven skins:** Matrix, LymeWire, Napsterr, HotFries, JoeKool, POSTAL and Noir.
 
 **Private:** no account, no tracking. Everything runs on your own computer.
