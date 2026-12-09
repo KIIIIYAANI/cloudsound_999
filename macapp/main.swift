@@ -11,7 +11,7 @@ let kSkins: [(id: String, name: String)] = [
     ("hotfries", "HotFries"), ("joekool", "JoeKool"), ("postal", "POSTAL"), ("noir", "Noir"),
 ]
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler, NSMenuDelegate, NSDraggingSource {
     var window: NSWindow!
     var web: WKWebView!
     var server: Process?
@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var bootStarted = Date()
     var appLoaded = false          // the console page (not the splash) is showing
     var pendingLinks: [String] = []  // links dropped before the console was ready
+    var lastMouseEvent: NSEvent?     // the latest mouse-down/drag, to start file drags the page asks for
 
     let codeDir = Bundle.main.resourceURL!.appendingPathComponent("cloudsound_999")
     let dataDir: URL = {
@@ -36,6 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         NSUpdateDynamicServices()
         buildMenus()
         buildWindow()
+        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged]) { [weak self] ev in
+            self?.lastMouseEvent = ev
+            return ev
+        }
         boot()
     }
 
@@ -279,8 +284,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             NSApp.dockTile.badgeLabel = activeDownloads > 0 ? String(activeDownloads) : nil
         case "skin":
             if let s = body["skin"] as? String { currentSkin = s; refreshSkinChecks() }
+        case "drag":
+            startFileDrag(body["paths"] as? [String] ?? [])
         default: break
         }
+    }
+
+    // MARK: drag files out (song, all stems, one stem) into Finder, a DAW or the desktop
+    func startFileDrag(_ paths: [String]) {
+        guard let ev = lastMouseEvent, NSEvent.pressedMouseButtons & 1 == 1 else { return }
+        let files = paths.filter { FileManager.default.fileExists(atPath: $0) }
+        guard !files.isEmpty else { return }
+        let pt = web.convert(ev.locationInWindow, from: nil)
+        var items: [NSDraggingItem] = []
+        for (i, path) in files.enumerated() {
+            let item = NSDraggingItem(pasteboardWriter: URL(fileURLWithPath: path) as NSURL)
+            let icon = NSWorkspace.shared.icon(forFile: path)
+            icon.size = NSSize(width: 48, height: 48)
+            let off = CGFloat(min(i, 5) * 6)
+            item.setDraggingFrame(NSRect(x: pt.x - 24 + off, y: pt.y - 24 - off, width: 48, height: 48), contents: icon)
+            items.append(item)
+        }
+        let session = web.beginDraggingSession(with: items, event: ev, source: self)
+        session.animatesToStartingPositionsOnCancelOrFail = true
+        session.draggingFormation = .pile
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? .copy : []
     }
 
     // MARK: menus

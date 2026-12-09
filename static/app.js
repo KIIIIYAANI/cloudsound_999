@@ -514,17 +514,76 @@ function renderOrg(jobs) {
 }
 
 // ---------------------------------------------------------------- stems
-const STEM_NAMES = (j) => (j.stems_files || []).map((f) => (/\(([^()]+)\)\.wav$/i.exec(f) || [])[1]).filter(Boolean);
+const STEM_NAMES = (j) => (j.stems_files || []).map((f) => (/\(([^()]+)\)\.(?:wav|mp3)$/i.exec(f) || [])[1]).filter(Boolean);
 function renderStemsCell(td, j) {
   const eng = (state.stems_engine || {}).status;
   let html, title;
   if (j.stems === "working") { html = `<span>${Math.round((j.stems_progress || 0) * 100)}%</span>`; title = "Splitting into stems…"; }
   else if (j.stems === "queued") { html = "<span>…</span>"; title = eng === "installing" ? "Waiting for the stems engine to finish setting up" : "Waiting to be split"; }
-  else if (j.stems === "done") { html = `<button class="ic" data-org="show-stems">✓ ${(j.stems_files || []).length}</button>`; title = "Stems: " + STEM_NAMES(j).join(", ") + " · click to show them"; }
+  else if (j.stems === "done") { html = `<button class="ic" data-org="dragout">✓ ${(j.stems_files || []).length}</button>`; title = "Stems: " + STEM_NAMES(j).join(", ") + " · click to drag them out"; }
   else if (j.stems === "failed") { html = `<button class="ic stems-fail" data-org="stems">✕ retry</button>`; title = "Splitting failed: " + (j.stems_error || "unknown error"); }
   else { html = `<button class="ic" data-org="stems">Split</button>`; title = "Split into vocals, drums, bass and the rest"; }
   if (td.dataset.html !== html) { td.innerHTML = html; td.dataset.html = html; }
   td.title = title;
+}
+
+// ---------------------------------------------------------------- drag out (song, all stems, one stem)
+// In the Mac app a native drag carries real files (several at once). In Chromium (the Windows app and
+// browsers) an HTML drag with DownloadURL carries one file, so "all stems" goes out as one zip there.
+const IS_WIN_UI = /Windows/i.test(navigator.userAgent);
+async function openDragOut(id) {
+  const j = state.jobs.find((x) => x.id === id);
+  if (!j || j.status !== "done") { toast("Only finished downloads can be dragged out."); return; }
+  const f = await api(`/api/files/${id}`);
+  const tiles = $("#dragTiles");
+  tiles.innerHTML = "";
+  const add = (label, sub, files, big) => {
+    const t = document.createElement("div");
+    t.className = "drag-tile" + (big ? " big" : "");
+    t.innerHTML = `<b><span class="grip">⠿</span>${esc(label)}</b><span>${esc(sub)}</span>`;
+    t.title = files.map((x) => x.name).join("\n");
+    wireDrag(t, files);
+    tiles.appendChild(t);
+  };
+  if (f.song) add("Whole song", f.song.name, [f.song], true);
+  if (f.stems.length) {
+    const all = NATIVE ? f.stems : [{ name: (j.title || "track") + " (Stems).zip", url: f.zip, type: "application/zip" }];
+    add("All stems", NATIVE ? `${f.stems.length} files` : `${f.stems.length} files in one zip`, all, true);
+    f.stems.forEach((s) => add((/\(([^()]+)\)\.\w+$/.exec(s.name) || [, s.name])[1], s.name, [s], false));
+  }
+  $("#dragTitle").textContent = j.title;
+  $("#dragHint").textContent = (f.stems.length ? "" : "No stems yet: use Split first. ")
+    + (NATIVE ? "Drag a tile into your DAW, Finder or the desktop."
+      : "Drag a tile onto the desktop, a folder or your DAW. To get every stem as separate files, use Show in "
+        + (IS_WIN_UI ? "Explorer" : "Finder") + " and drag them from there.");
+  $("#dragReveal").textContent = IS_WIN_UI ? "Show in Explorer" : "Show in Finder";
+  $("#dragReveal").onclick = () => api(f.stems.length ? "/api/stems/reveal" : "/api/reveal", { ids: [id] }).catch((e) => toast(e.message));
+  $("#dragDlg").showModal();
+}
+function wireDrag(el, files) {
+  if (NATIVE) {
+    // native drag: the Mac app starts it once the pointer moves with the button held
+    el.draggable = false;
+    el.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const x0 = e.clientX, y0 = e.clientY;
+      const move = (m) => {
+        if (Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) < 4) return;
+        stop(); toNative({ type: "drag", paths: files.map((x) => x.path) });
+      };
+      const stop = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", stop); };
+      addEventListener("mousemove", move); addEventListener("mouseup", stop);
+    });
+    return;
+  }
+  el.draggable = true;
+  el.addEventListener("dragstart", (e) => {
+    const x = files[0], abs = new URL(x.url, location.href).href;
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("DownloadURL", `${x.type}:${x.name.replace(/:/g, "_")}:${abs}`);
+    e.dataTransfer.setData("text/uri-list", abs);
+  });
 }
 
 // asks once before the ~1 GB engine download; resolves true when splitting may go ahead
@@ -698,6 +757,7 @@ async function cmd(name, ids) {
       case "remove": if (ids.length) await confirmRemove(ids); break;
       case "stems": await splitStems(ids); break;
       case "show-stems": if (ids.length) await api("/api/stems/reveal", { ids: ids.slice(0, 1) }); break;
+      case "dragout": if (ids.length) await openDragOut(ids[0]); break;
     }
   } catch (e) { toast(e.message); }
 }
@@ -740,13 +800,14 @@ async function openSettings() {
   const s = state.settings || {};
   $("#setFolder").value = s.output_dir || "";
   $("#setConc").value = s.concurrency || 2;
-  $("#setFormat").value = s.audio_format || "original";
+  $("#setFormat").value = s.audio_format || "mp3";
   $("#setRate").value = s.rate_limit_kb || 0;
   $("#setMeta").checked = !!s.embed_metadata;
   $("#setThumb").checked = !!s.embed_thumbnail;
   $("#setBpmRange").value = s.bpm_range || "78-155";
   $("#setStemsAuto").checked = !!s.stems_auto;
   $("#setStemsModel").value = s.stems_model || "htdemucs";
+  $("#setStemsFormat").value = s.stems_format || "mp3";
   const dlg = $("#settingsDlg");
   dlg.onclose = async () => {
     if (dlg.returnValue !== "ok") return;
@@ -763,6 +824,7 @@ async function openSettings() {
         bpm_range: $("#setBpmRange").value,
         stems_auto: auto,
         stems_model: $("#setStemsModel").value,
+        stems_format: $("#setStemsFormat").value,
       });
       if (auto && ["missing", "failed"].includes((state.stems_engine || {}).status)) await api("/api/stems/install", {});
     } catch (e) { toast(e.message); }
@@ -889,6 +951,7 @@ function wire() {
         if (b.dataset.org === "reanalyze") { await api("/api/meta", { id, reanalyze: true }); toast("Analysing again…"); }
         if (b.dataset.org === "stems") await splitStems([id]);
         if (b.dataset.org === "show-stems") await api("/api/stems/reveal", { ids: [id] });
+        if (b.dataset.org === "dragout") await openDragOut(id);
       } catch (err) { toast(err.message); }
       return;
     }

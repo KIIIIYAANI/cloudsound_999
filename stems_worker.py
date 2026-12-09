@@ -74,7 +74,18 @@ def write_wav(path, audio, sr, ffmpeg):
     os.replace(tmp, path)
 
 
-def split(src, out_dir, prefix, ffmpeg, model_name="htdemucs"):
+def write_mp3(path, audio, sr, ffmpeg):
+    """audio: (channels, samples) float32 → 320 kbps MP3 via ffmpeg (LAME)."""
+    ch = audio.shape[0]
+    data = np.ascontiguousarray(audio.T, dtype=np.float32).tobytes()
+    tmp = path + ".part"
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "f32le", "-ar", str(sr), "-ac", str(ch), "-i", "-",
+                    "-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3", tmp],
+                   input=data, check=True, **NO_WINDOW)
+    os.replace(tmp, path)
+
+
+def split(src, out_dir, prefix, ffmpeg, model_name="htdemucs", fmt="mp3"):
     model = load(model_name)
     dev = device()
     say(f"DEVICE {dev}")
@@ -96,8 +107,9 @@ def split(src, out_dir, prefix, ffmpeg, model_name="htdemucs"):
     os.makedirs(out_dir, exist_ok=True)
     written = []
     for name, audio in zip(model.sources, sources):
-        path = os.path.join(out_dir, f"{prefix} ({name.capitalize()}).wav")
-        write_wav(path, audio, model.samplerate, ffmpeg)
+        ext = "mp3" if fmt == "mp3" else "wav"
+        path = os.path.join(out_dir, f"{prefix} ({name.capitalize()}).{ext}")
+        (write_mp3 if ext == "mp3" else write_wav)(path, audio, model.samplerate, ffmpeg)
         written.append(path)
     say("DONE " + "|".join(written))
 
@@ -108,7 +120,8 @@ def main(argv):
         say(f"READY {device()}")
         return
     if argv and argv[0] == "split" and len(argv) >= 5:
-        split(argv[1], argv[2], argv[3], argv[4], argv[5] if len(argv) > 5 else "htdemucs")
+        split(argv[1], argv[2], argv[3], argv[4], argv[5] if len(argv) > 5 else "htdemucs",
+              argv[6] if len(argv) > 6 else "mp3")
         return
     raise SystemExit(__doc__)
 
