@@ -27,7 +27,14 @@ The first launch takes about a minute while the app sets up its Python packages.
 
 yt-dlp and FFmpeg are included in its `tools` folder. The app opens in its own window and quits when you close it. App data and the log are in `%LOCALAPPDATA%\cloudsound_999`. To run from source instead, use `run.bat`.
 
-On Linux, run from source with `./run.sh` (see below).
+## Install (Linux)
+
+1. Install the tools. On Ubuntu or Debian: `sudo apt install python3 python3-venv ffmpeg pipx`, then `pipx install yt-dlp`. Distro yt-dlp packages are often too old for SoundCloud. On Fedora use `dnf`, and on Arch use `pacman`.
+2. Get the code: `git clone https://github.com/KIIIIYAANI/cloudsound_999` (or download the source zip from [Releases](https://github.com/KIIIIYAANI/cloudsound_999/releases/latest) and extract it).
+3. Run `linux/install.sh` once. It adds **cloudsound_999** to your app menu. The menu entry starts the app and opens it in its own window (Chrome, Chromium, Brave or Edge app mode, otherwise your default browser). You can also start it with `./run.sh`.
+4. To update, run `git pull` in the folder (the app tells you when a new version is out).
+
+On Linux, *Show in folder* highlights the file in your file manager (Nautilus, Dolphin, Nemo, Thunar…), and **Browse…** uses `zenity` or `kdialog`. Stems use the small CPU-only PyTorch build, or the CUDA build when the machine has an NVIDIA GPU.
 
 > **Use responsibly.** Only download audio you have the rights to: tracks the artist has made downloadable, Creative Commons–licensed work, or your own uploads. Respect artists and SoundCloud's terms.
 
@@ -150,7 +157,7 @@ The first launch takes about a minute while the app installs its Python packages
   - Stems are 320 kbps MP3s (or 16-bit WAVs, see Settings) in `Stems/<track name>/` next to the track, named `<track> (Vocals).mp3` etc.
   - **Drag out:** click **✓ 4** (or right-click → *Drag out song / stems…*) and drag a tile into your DAW, Finder or the desktop: **Whole song**, **All stems**, or one stem. In the Mac app *All stems* drags every stem file at once. In the Windows app and in a browser a drag carries one file, so *All stems* arrives as one zip; *Show in Explorer* lets you drag the separate files.
   - The separation is [Demucs](https://github.com/facebookresearch/demucs) `htdemucs` (or `htdemucs_6s`), running locally. Its engine (Python 3.11, PyTorch, Demucs and the model) isn't shipped with the app: the first time you ask for stems, the app asks, then sets it up with [uv](https://github.com/astral-sh/uv) in its data folder (`stems/`, under 1 GB). Settings → Stems shows it and can remove it.
-  - Apple Silicon Macs use the GPU (a 4-minute track takes about a minute); other machines use the CPU and take a few minutes per track. One track is split at a time, at low priority.
+  - Apple Silicon Macs use the GPU (a 4-minute track takes about a minute). Windows and Linux PCs with an NVIDIA GPU get the CUDA build of PyTorch (about 2.5 GB, many times faster). Other PCs use the CPU and take a few minutes per track; on Linux they get the CPU-only PyTorch build, which skips about 3 GB of unused GPU libraries. One track is split at a time, at low priority.
 - **Settings** (user menu → Settings…):
   - Download folder: use **Browse…** for the native macOS picker, or type a path.
   - Simultaneous downloads: 1–8.
@@ -158,6 +165,7 @@ The first launch takes about a minute while the app installs its Python packages
   - Audio format: MP3 at 320 kbps (the default), *Original* (no re-encode), M4A, Opus, FLAC, or WAV.
   - Embed metadata and cover art on or off.
   - Stems: split every finished download automatically, 4 or 6 stems, MP3 or WAV files, and the stems engine (install / remove).
+  - Update notices: the app asks GitHub once a day whether a newer release exists (one anonymous request, nothing about you is sent). When there is one, a banner shows **Download**, **What's new** and **Later**. *Check now* checks at once; untick the box to turn it off.
 
   Settings persist in `.state/settings.json`, and the queue persists in `.state/jobs.json`.
 - **Files** are named `Uploader - Title [id].ext`.

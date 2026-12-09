@@ -24,11 +24,21 @@ USING IT
   also drop links onto the window.
 - Completed tracks play in the built-in player. The Organize tab lists title, artist,
   BPM and key (Camelot), sortable by any column. Search with Ctrl+F.
+- Downloads are saved as MP3 (320 kbps). Settings can change the format.
 - Stems: in Organize, click Split (or right-click a track > Split into stems) to get
-  vocals, drums, bass and the rest as WAV files in a "Stems" folder next to the track.
-  The first time, the app asks to download its stems engine (Demucs, a few hundred MB,
-  under 1 GB on disk, in %LOCALAPPDATA%\cloudsound_999\stems). It runs on the CPU and
-  takes a few minutes per track. Settings > Stems can remove it again.
+  vocals, drums, bass and the rest as MP3 files (or WAV, see Settings) in a "Stems"
+  folder next to the track. The first time, the app asks to download its stems engine
+  (Demucs, in %LOCALAPPDATA%\cloudsound_999\stems). With an NVIDIA graphics card it gets
+  the GPU version (about 2.5 GB, fast). Otherwise it is a few hundred MB, runs on the
+  CPU and takes a few minutes per track. Settings > Stems can remove it again.
+- Drag out: click a track's stems count (for example "✓ 4") and drag the whole song or
+  one stem into your DAW, a folder or the desktop. "All stems" arrives as one zip; for
+  separate stem files, click Show in Explorer and drag them from the folder.
+
+UPDATES
+The app tells you when a new version is out (a banner with Download). To update,
+quit the app, extract the new zip over the old folder, and start it again. Your
+settings, tracks and stems engine stay.
 - Skins: User menu, or Ctrl+1 to Ctrl+7.
 - Your music goes to Music\cloudsound_999. Change it with Folder... or in Settings.
 - BPM/key: values already written by DJ software (Mixed In Key, rekordbox, Serato...)

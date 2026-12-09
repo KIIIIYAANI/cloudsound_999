@@ -1,7 +1,8 @@
 """End-to-end test against a running cloudsound_999 server (macOS, Windows or Linux). Stdlib only.
 
 It makes a 120 BPM click track with ffmpeg, serves it from a local web server, and drives the app's API:
-download (rate-limited) → pause (bytes stop growing) → resume → done → BPM analysis → playback → remove + delete.
+download (rate-limited) → pause (bytes stop growing) → resume → done → BPM analysis → playback →
+MP3 download (320 kbps) → drag-out file URLs → remove + delete.
 
 The app must be started with CS999_TEST_HOSTS=127.0.0.1 so it accepts the local URL.
 Usage: python tests/e2e.py <app url> <ffmpeg path>
@@ -99,6 +100,27 @@ def main():
         assert r.status == 206 and len(r.read()) == 1024
     print("playback ok: range request served")
 
+    # MP3 (the default format): a second copy of the track, checked for 320 kbps
+    import shutil as _sh
+    _sh.copy(os.path.join(serve, "click120.wav"), os.path.join(serve, "click120mp3.wav"))
+    api("/api/settings", {"audio_format": "mp3"})
+    api("/api/add", {"urls": [url.replace("click120.wav", "click120mp3.wav")]})
+    m = None
+    end = time.time() + 120
+    while time.time() < end:
+        m = next((x for x in api("/api/state")["jobs"] if "click120mp3" in x["url"]), None)
+        if m and m["status"] in ("done", "error"):
+            break
+        time.sleep(0.5)
+    assert m and m["status"] == "done" and m["final_path"].endswith(".mp3"), m
+    info = subprocess.run([FFMPEG, "-hide_banner", "-i", m["final_path"]], capture_output=True, text=True).stderr
+    assert "320 kb/s" in info, info[-400:]
+    f = api(f"/api/files/{m['id']}")
+    with urllib.request.urlopen(APP + f["song"]["url"]) as r:
+        assert r.status == 200 and r.headers["Content-Type"] == "audio/mpeg" and len(r.read()) == os.path.getsize(m["final_path"])
+    api("/api/remove", {"ids": [m["id"]], "delete_files": True})
+    print("mp3 ok: 320 kbps, drag-out URL serves the song")
+
     if os.environ.get("E2E_STEMS"):
         r = api("/api/stems", {"ids": [j["id"]]})
         assert r["queued"] == 1, r
@@ -115,6 +137,14 @@ def main():
             time.sleep(5)
         assert j["stems"] == "done", (j.get("stems_error"), api("/api/state")["stems_engine"])
         assert len(j["stems_files"]) == 4 and all(os.path.getsize(f) > 44 for f in j["stems_files"]), j["stems_files"]
+        assert all(f.endswith(".mp3") for f in j["stems_files"]), j["stems_files"]
+        f = api(f"/api/files/{j['id']}")
+        assert len(f["stems"]) == 4 and f["zip"], f
+        with urllib.request.urlopen(APP + f["zip"]) as r:
+            import io, zipfile
+            names = zipfile.ZipFile(io.BytesIO(r.read())).namelist()
+        assert len(names) == 4, names
+        print("drag-out ok: 4 stem URLs and a zip of", names)
         print("stems ok:", api("/api/state")["stems_engine"]["device"], [os.path.basename(f) for f in j["stems_files"]])
 
     api("/api/remove", {"ids": [j["id"]], "delete_files": True})
