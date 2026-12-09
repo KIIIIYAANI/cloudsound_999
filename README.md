@@ -147,16 +147,17 @@ The first launch takes about a minute while the app installs its Python packages
   - `8A` matches a Camelot key. `Fm`, `F#min`, `Abmaj` or `F minor` match a musical key.
   - Combine them, e.g. `morphics 84-90 minor`.
 - **Stems:** split a finished track into **vocals, drums, bass and other** (or 6 stems, adding guitar and piano) with the **Split** button in Organize's Stems column, or right-click → *Split into stems*.
-  - Stems are 16-bit WAVs in `Stems/<track name>/` next to the track, named `<track> (Vocals).wav` etc. **✓ 4** (or right-click → *Show stems*) opens the folder.
+  - Stems are 320 kbps MP3s (or 16-bit WAVs, see Settings) in `Stems/<track name>/` next to the track, named `<track> (Vocals).mp3` etc.
+  - **Drag out:** click **✓ 4** (or right-click → *Drag out song / stems…*) and drag a tile into your DAW, Finder or the desktop: **Whole song**, **All stems**, or one stem. In the Mac app *All stems* drags every stem file at once. In the Windows app and in a browser a drag carries one file, so *All stems* arrives as one zip; *Show in Explorer* lets you drag the separate files.
   - The separation is [Demucs](https://github.com/facebookresearch/demucs) `htdemucs` (or `htdemucs_6s`), running locally. Its engine (Python 3.11, PyTorch, Demucs and the model) isn't shipped with the app: the first time you ask for stems, the app asks, then sets it up with [uv](https://github.com/astral-sh/uv) in its data folder (`stems/`, under 1 GB). Settings → Stems shows it and can remove it.
   - Apple Silicon Macs use the GPU (a 4-minute track takes about a minute); other machines use the CPU and take a few minutes per track. One track is split at a time, at low priority.
 - **Settings** (user menu → Settings…):
   - Download folder: use **Browse…** for the native macOS picker, or type a path.
   - Simultaneous downloads: 1–8.
   - Speed limit per download in KB/s (0 = unlimited), passed to yt-dlp as `--limit-rate`.
-  - Audio format: *Original* (no re-encode), MP3, M4A, Opus, FLAC, or WAV.
+  - Audio format: MP3 at 320 kbps (the default), *Original* (no re-encode), M4A, Opus, FLAC, or WAV.
   - Embed metadata and cover art on or off.
-  - Stems: split every finished download automatically, 4 or 6 stems, and the stems engine (install / remove).
+  - Stems: split every finished download automatically, 4 or 6 stems, MP3 or WAV files, and the stems engine (install / remove).
 
   Settings persist in `.state/settings.json`, and the queue persists in `.state/jobs.json`.
 - **Files** are named `Uploader - Title [id].ext`.

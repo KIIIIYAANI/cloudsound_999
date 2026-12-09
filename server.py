@@ -51,14 +51,17 @@ AUDIO_FORMATS = ["original", "mp3", "m4a", "opus", "flac", "wav"]
 DEFAULT_SETTINGS = {
     "output_dir": str(Path.home() / "Music" / "cloudsound_999"),
     "concurrency": 2,
-    "audio_format": "original",
+    "audio_format": "mp3",
     "embed_thumbnail": True,
     "embed_metadata": True,
     "rate_limit_kb": 0,  # per-download cap in KB/s; 0 = unlimited
     "bpm_range": "78-155",  # detected tempos are doubled/halved into this range (like DJ software)
     "stems_auto": False,    # split every finished download into stems
     "stems_model": "htdemucs",  # htdemucs (4 stems) | htdemucs_6s (adds guitar and piano)
+    "stems_format": "mp3",      # mp3 (320 kbps) | wav (16-bit)
+    "settings_rev": 2,
 }
+STEMS_FORMATS = ["mp3", "wav"]
 STEMS_MODELS = ["htdemucs", "htdemucs_6s"]
 BPM_RANGES = ["70-140", "78-155", "88-175", "100-200", "off"]
 ANALYSIS_VERSION = 2
@@ -246,7 +249,13 @@ class Job:
 class Manager:
     def __init__(self):
         self.lock = threading.RLock()
-        self.settings = {**DEFAULT_SETTINGS, **load_json(SETTINGS_FILE, {})}
+        saved = load_json(SETTINGS_FILE, {})
+        if saved and saved.get("settings_rev", 1) < 2:
+            # 3.3.0 made MP3 the default; move people still on the old default over once
+            if saved.get("audio_format", "original") == "original":
+                saved["audio_format"] = "mp3"
+            saved["settings_rev"] = 2
+        self.settings = {**DEFAULT_SETTINGS, **saved}
         self.jobs: dict[str, Job] = {}
         self.order: list[str] = []
         self.version = 0
@@ -314,6 +323,10 @@ class Manager:
                     self.settings[k] = bool(patch[k])
             if "stems_auto" in patch:
                 self.settings["stems_auto"] = bool(patch["stems_auto"])
+            if "stems_format" in patch:
+                if patch["stems_format"] not in STEMS_FORMATS:
+                    raise HTTPException(400, "Unknown stems format")
+                self.settings["stems_format"] = patch["stems_format"]
             if "stems_model" in patch:
                 if patch["stems_model"] not in STEMS_MODELS:
                     raise HTTPException(400, "Unknown stems model")
@@ -421,7 +434,7 @@ class Manager:
             "--progress-template", PROGRESS_TEMPLATE,
             "-f", "bestaudio/best", "-x",
             "--audio-format", "best" if s["audio_format"] == "original" else s["audio_format"],
-            "--audio-quality", "0",
+            "--audio-quality", "320K" if s["audio_format"] == "mp3" else "0",
             "-o", os.path.join(out_dir, "%(uploader)s - %(title)s [%(id)s].%(ext)s"),
             "--exec", "after_move:echo CSDONE {}",
         ]
@@ -932,11 +945,12 @@ class Stems:
         prefix = re.sub(r"\s*\[[^\]]+\]$", "", Path(src).stem).strip() or "track"
         out_dir = str(Path(src).parent / "Stems" / prefix)
         model = self.m.settings.get("stems_model", "htdemucs")
+        fmt = self.m.settings.get("stems_format", "mp3")
         with self.m.lock:
             j.stems, j.stems_progress, j.stems_error = "working", 0.0, ""
             self.current = j.id
         self.m.touch()
-        cmd = [str(self.python()), "-P", str(APP_DIR / "stems_worker.py"), "split", src, out_dir, prefix, ff or "ffmpeg", model]
+        cmd = [str(self.python()), "-P", str(APP_DIR / "stems_worker.py"), "split", src, out_dir, prefix, ff or "ffmpeg", model, fmt]
         if IS_WIN:
             prio = {"creationflags": 0x08000000 | 0x00004000}  # NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
         else:
@@ -1072,6 +1086,57 @@ def stems_reveal(body: IdsBody):
     elif IS_WIN:
         subprocess.Popen(f'explorer /select,"{os.path.normpath(files[0])}"')
     return {"ok": True}
+
+
+def job_files(j: Job) -> list[str]:
+    """The files a track can be dragged out as: the whole song first, then each stem."""
+    out = [j.final_path] if j.final_path and os.path.exists(j.final_path) else []
+    return out + [f for f in (j.stems_files or []) if os.path.exists(f)]
+
+
+@app.get("/api/files/{job_id}")
+def files_list(job_id: str):
+    """Paths and URLs for the drag-out panel (song, every stem, all stems as one zip)."""
+    j = mgr.jobs.get(job_id)
+    if not j or j.status != "done":
+        raise HTTPException(404, "Track not finished")
+    song = j.final_path if j.final_path and os.path.exists(j.final_path) else None
+    stem_files = [f for f in (j.stems_files or []) if os.path.exists(f)]
+    names = job_files(j)
+    item = lambda f: {"path": f, "name": os.path.basename(f), "url": f"/api/file/{j.id}/{names.index(f)}",
+                      "type": AUDIO_TYPES.get(Path(f).suffix.lower(), "application/octet-stream")}
+    return {"song": item(song) if song else None, "stems": [item(f) for f in stem_files],
+            "zip": f"/api/stems-zip/{j.id}" if stem_files else None}
+
+
+@app.get("/api/file/{job_id}/{n}")
+def file_get(job_id: str, n: int):
+    j = mgr.jobs.get(job_id)
+    files = job_files(j) if j else []
+    if not 0 <= n < len(files):
+        raise HTTPException(404, "No such file")
+    f = files[n]
+    return FileResponse(f, media_type=AUDIO_TYPES.get(Path(f).suffix.lower(), "application/octet-stream"),
+                        filename=os.path.basename(f))
+
+
+@app.get("/api/stems-zip/{job_id}")
+def stems_zip(job_id: str):
+    """All of a track's stems in one zip (no compression: audio does not shrink)."""
+    import zipfile
+    j = mgr.jobs.get(job_id)
+    files = [f for f in (j.stems_files if j else []) if os.path.exists(f)]
+    if not files:
+        raise HTTPException(404, "No stems for this track yet")
+    import tempfile
+    from starlette.background import BackgroundTask
+    fd, tmp = tempfile.mkstemp(suffix=".zip"); os.close(fd)
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+        for f in files:
+            z.write(f, os.path.basename(f))
+    name = re.sub(r"\s*\[[^\]]+\]$", "", Path(j.final_path or files[0]).stem).strip() or "track"
+    return FileResponse(tmp, media_type="application/zip", filename=f"{name} (Stems).zip",
+                        background=BackgroundTask(os.remove, tmp))
 
 
 @app.post("/api/pause")

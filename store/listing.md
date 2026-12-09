@@ -30,7 +30,7 @@ Paste SoundCloud links, watch them download in a torrent-style transfer list, th
 
 **Download**
 - Paste links, or drop them on the Dock icon or the window. Each row shows progress, speed and ETA, with pause, resume and remove.
-- Choose the format: original, MP3, M4A, Opus, FLAC or WAV. Metadata and cover art are embedded.
+- Saves MP3 at 320 kbps by default, or the original file, M4A, Opus, FLAC or WAV. Metadata and cover art are embedded.
 - Set how many downloads run at once and an optional speed limit.
 
 **Play**

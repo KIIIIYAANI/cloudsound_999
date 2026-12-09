@@ -5,6 +5,12 @@
 - **New: cloudsound_999 for your phone** (`mobile/`). A 4-track looper and sampler that installs to the home screen. Record from the phone mic or a plugged-in mic, or import audio. Loop tracks in sync, chop them automatically by low/mid/high frequency or by hand (cut, drag, scrub), keep every cut in the Sound Bay, and play them on 9 pads in a pull-up drawer. Master record saves the whole mix as a WAV tape.
 - The desktop app serves it at http://127.0.0.1:9990/mobile/, and a GitHub Pages workflow publishes it for phones.
 
+## 3.3.0 — MP3 and drag-out stems
+
+- **Downloads are now MP3 at 320 kbps by default.** If you never changed the format, your setting moves from *Original* to MP3. You can still pick Original, M4A, Opus, FLAC or WAV in Settings.
+- **Stems are MP3 (320 kbps) by default.** Settings → Stems → *Stems file type* switches back to 16-bit WAV.
+- **Drag out:** click a track's **✓ 4** in the Stems column (or right-click → *Drag out song / stems…*). Drag **Whole song**, **All stems** or a single stem into your DAW, Finder or the desktop. On the Mac, *All stems* drags every stem file in one go. On Windows a drag carries one file, so *All stems* arrives as one zip, and *Show in Explorer* gives you the separate files.
+
 ## 3.2.0 — Stems
 
 - **Split any download into stems**: vocals, drums, bass and the rest (or 6 stems, adding guitar and piano). Use the new **Stems** column in Organize, or right-click a track → *Split into stems*. Stems are 16-bit WAV files in a `Stems/<track>` folder next to the track; **✓ 4** opens it.
