@@ -290,6 +290,7 @@
   <li><button class="menu-item" data-cmd="reveal">Show in Finder</button></li>
   <li><button class="menu-item" data-cmd="reanalyze">Analyse BPM/key again</button></li>
   <li><button class="menu-item" data-cmd="stems">Split into stems</button></li>
+  <li><button class="menu-item" data-cmd="dragout">Drag out song / stems…</button></li>
   <li><button class="menu-item" data-cmd="show-stems">Show stems</button></li>
   <li><button class="menu-item" data-cmd="copy">Copy URL</button></li>
   <li><hr></li>
@@ -323,7 +324,7 @@
     <label class="field">Audio format
       <select id="setFormat">
         <option value="original">Original (no re-encode)</option>
-        <option value="mp3">MP3 (VBR best)</option>
+        <option value="mp3">MP3 · 320 kbps (default)</option>
         <option value="m4a">M4A / AAC</option>
         <option value="opus">Opus</option>
         <option value="flac">FLAC</option>
@@ -350,6 +351,12 @@
           <option value="htdemucs_6s">6 stems · adds guitar and piano (other is less clean)</option>
         </select>
       </label>
+      <label class="field">Stems file type
+        <select id="setStemsFormat">
+          <option value="mp3">MP3 · 320 kbps (default)</option>
+          <option value="wav">WAV · 16-bit, bigger files</option>
+        </select>
+      </label>
       <p class="fine stems-engine"><span id="stemsEngineText"></span> <button type="button" class="btn small" id="stemsEngineBtn"></button></p>
     </fieldset>
     <p class="fine">Only download audio you have the rights to — tracks the artist made downloadable, Creative Commons work, or your own uploads.</p>
@@ -365,10 +372,23 @@
     <h2>Set up stem splitting?</h2>
     <p>Splitting tracks into stems uses Demucs, a free AI model from Meta that runs on your own computer. Nothing is uploaded.</p>
     <p>The app downloads it once: a few hundred MB (Python, PyTorch, Demucs and the model). It uses under 1 GB of disk space. You can remove it again in Settings.</p>
-    <p class="fine">A 4-minute track takes about 1 minute on an Apple Silicon Mac, and a few minutes on most PCs. Stems are saved as WAV files in a “Stems” folder next to the track.</p>
+    <p class="fine">A 4-minute track takes about 1 minute on an Apple Silicon Mac, and a few minutes on most PCs. Stems are saved as MP3 files (or WAV, see Settings) in a “Stems” folder next to the track.</p>
     <div class="dlg-actions">
       <button class="btn" value="cancel">Not now</button>
       <button class="btn primary" value="ok">Download and set up</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dragDlg" class="dlg drag-dlg">
+  <form method="dialog">
+    <h2>Drag out</h2>
+    <p class="drag-title" id="dragTitle"></p>
+    <div class="drag-tiles" id="dragTiles"></div>
+    <p class="fine" id="dragHint"></p>
+    <div class="dlg-actions">
+      <button type="button" class="btn" id="dragReveal">Show in Finder</button>
+      <button class="btn primary" value="ok">Done</button>
     </div>
   </form>
 </dialog>
