@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# cloudsound_999 launcher for Linux desktops (used by the app-menu entry from linux/install.sh).
+# Starts the local server in the background if it isn't running, then opens the console in its own
+# window (Chrome/Chromium/Brave/Edge app mode) or, failing that, in the default browser.
+set -euo pipefail
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+PORT="${PORT:-9990}"
+URL="http://127.0.0.1:$PORT"
+LOG="${XDG_STATE_HOME:-$HOME/.local/state}/cloudsound_999/server.log"
+
+if ! curl -sf "$URL/api/health" >/dev/null 2>&1; then
+  mkdir -p "$(dirname "$LOG")"
+  NO_BROWSER=1 PORT="$PORT" nohup "$ROOT/run.sh" >"$LOG" 2>&1 &
+  for _ in $(seq 1 240); do   # the first start installs Python packages: give it up to 2 minutes
+    curl -sf "$URL/api/health" >/dev/null 2>&1 && break
+    sleep 0.5
+  done
+fi
+if ! curl -sf "$URL/api/health" >/dev/null 2>&1; then
+  msg="cloudsound_999 didn't start. See $LOG"
+  command -v notify-send >/dev/null && notify-send "cloudsound_999" "$msg"
+  echo "$msg" >&2; exit 1
+fi
+
+for b in google-chrome chromium chromium-browser brave-browser microsoft-edge; do
+  if command -v "$b" >/dev/null; then
+    exec "$b" --app="$URL" --class=cloudsound_999 --user-data-dir="${XDG_DATA_HOME:-$HOME/.local/share}/cloudsound_999/window"
+  fi
+done
+exec xdg-open "$URL"

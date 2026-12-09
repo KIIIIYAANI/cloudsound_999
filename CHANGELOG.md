@@ -10,6 +10,14 @@
 - **Downloads are now MP3 at 320 kbps by default.** If you never changed the format, your setting moves from *Original* to MP3. You can still pick Original, M4A, Opus, FLAC or WAV in Settings.
 - **Stems are MP3 (320 kbps) by default.** Settings → Stems → *Stems file type* switches back to 16-bit WAV.
 - **Drag out:** click a track's **✓ 4** in the Stems column (or right-click → *Drag out song / stems…*). Drag **Whole song**, **All stems** or a single stem into your DAW, Finder or the desktop. On the Mac, *All stems* drags every stem file in one go. On Windows a drag carries one file, so *All stems* arrives as one zip, and *Show in Explorer* gives you the separate files.
+- **Update notices:** the app checks GitHub once a day and shows a banner when a new version is out, with **Download**, **What's new** and **Later**. Settings has *Check now* and a switch to turn it off.
+- **Faster stems on NVIDIA GPUs:** on Windows and Linux PCs with an NVIDIA graphics card, the stems engine installs the CUDA build of PyTorch, so splits run on the GPU.
+- **Linux:**
+  - `linux/install.sh` adds cloudsound_999 to the app menu. It opens in its own window and starts the server for you.
+  - *Show in folder* highlights the file in your file manager, and **Browse…** opens a folder picker (zenity or kdialog).
+  - The stems engine uses the CPU-only PyTorch build on PCs without an NVIDIA GPU: about 3 GB less to download.
+  - `run.sh` gives apt / dnf / pacman install hints and opens the browser with `xdg-open`.
+- **Builds:** GitHub now tests every change on Linux (including a real stem split) and builds the Mac app. Releases get the Mac DMG and zip automatically, next to the Windows zip.
 
 ## 3.2.0 — Stems
 

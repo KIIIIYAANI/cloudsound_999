@@ -186,6 +186,7 @@
 
   <div id="depsBanner" class="banner" hidden></div>
   <div id="notice" class="banner notice" hidden></div>
+  <div id="updateBanner" class="banner notice update-banner" hidden></div>
 
   <form id="addForm" class="addbar" autocomplete="off">
     <label for="urlInput" class="addlabel">Add</label>
@@ -342,6 +343,8 @@
     </label>
     <label class="check"><input type="checkbox" id="setMeta"> Embed metadata (title, artist, date)</label>
     <label class="check"><input type="checkbox" id="setThumb"> Embed cover art</label>
+    <label class="check"><input type="checkbox" id="setUpdates"> Tell me when a new version is out
+      <button type="button" class="btn small" id="checkUpdatesBtn">Check now</button></label>
     <fieldset class="stems-set">
       <legend>Stems</legend>
       <label class="check"><input type="checkbox" id="setStemsAuto"> Split every finished download into stems</label>
@@ -372,7 +375,8 @@
     <h2>Set up stem splitting?</h2>
     <p>Splitting tracks into stems uses Demucs, a free AI model from Meta that runs on your own computer. Nothing is uploaded.</p>
     <p>The app downloads it once: a few hundred MB (Python, PyTorch, Demucs and the model). It uses under 1 GB of disk space. You can remove it again in Settings.</p>
-    <p class="fine">A 4-minute track takes about 1 minute on an Apple Silicon Mac, and a few minutes on most PCs. Stems are saved as MP3 files (or WAV, see Settings) in a “Stems” folder next to the track.</p>
+    <p class="fine">With an NVIDIA graphics card (Windows or Linux) the app gets the GPU version instead: about 2.5 GB, but splits are many times faster.</p>
+    <p class="fine">A 4-minute track takes about 1 minute on an Apple Silicon Mac or an NVIDIA GPU, and a few minutes on other PCs. Stems are saved as MP3 files (or WAV, see Settings) in a “Stems” folder next to the track.</p>
     <div class="dlg-actions">
       <button class="btn" value="cancel">Not now</button>
       <button class="btn primary" value="ok">Download and set up</button>

@@ -1,0 +1,41 @@
+name: Linux test
+
+# Runs the end-to-end test on Linux from source, including a real stem split
+# (CPU PyTorch build, which the app picks on Linux machines without an NVIDIA GPU).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    env:
+      CS999_DATA_DIR: ${{ github.workspace }}/.cs999-data
+      CS999_TEST_HOSTS: 127.0.0.1
+      CS999_NO_UPDATE_CHECK: "1"
+      E2E_STEMS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          python -m pip install -q -r requirements.txt numpy yt-dlp
+          ffmpeg -hide_banner -encoders | grep libmp3lame
+      - name: Shell scripts parse
+        run: bash -n run.sh linux/cloudsound_999 linux/install.sh
+      - name: End-to-end test (download, MP3, analysis, playback, stems, drag-out)
+        run: |
+          python -m uvicorn server:app --host 127.0.0.1 --port 9990 --log-level warning > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:9990/api/health >/dev/null && break; sleep 1; done
+          python tests/e2e.py http://127.0.0.1:9990 "$(command -v ffmpeg)"
+      - name: Server log
+        if: always()
+        run: |
+          cat server.log || true
+          cat "$CS999_DATA_DIR/stems/engine.json" 2>/dev/null || true
+          du -sh "$CS999_DATA_DIR/stems" 2>/dev/null || true

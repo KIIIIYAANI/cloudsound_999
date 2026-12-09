@@ -1,0 +1,50 @@
+name: Mac build
+
+# Builds the Mac app (universal, ad-hoc signed) on every change, so a Swift error shows up at once.
+# For a published release it also attaches the DMG, the Mac zip, the source zip and checksums.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Attach the Mac files to this existing release (e.g. v3.3.0); leave empty to only build"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app, DMG, zips and checksums
+        run: |
+          for try in 1 2 3; do macapp/make_release.sh && break; [ $try = 3 ] && exit 1; sleep 15; done
+          V=$(tr -d '[:space:]' < VERSION)
+          echo "OUT=dist/release-$V" >> "$GITHUB_ENV"
+      - name: Check the app bundle
+        run: |
+          V=$(tr -d '[:space:]' < VERSION)
+          ditto -x -k "$OUT/cloudsound_999-$V-mac.zip" /tmp/macapp
+          APP=/tmp/macapp/cloudsound_999/cloudsound_999.app
+          lipo -archs "$APP/Contents/MacOS/cloudsound_999"
+          test -f "$APP/Contents/Resources/cloudsound_999/server.py"
+          test -f "$APP/Contents/Resources/cloudsound_999/stems_worker.py"
+          test ! -e "$APP/Contents/Resources/cloudsound_999/linux"
+          codesign --verify --deep "$APP"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudsound_999-mac
+          path: ${{ env.OUT }}
+      - name: Attach to release
+        if: github.event_name == 'release' || inputs.release_tag != ''
+        run: |
+          TAG="${{ github.event.release.tag_name || inputs.release_tag }}"
+          gh release upload "$TAG" "$OUT"/*.dmg "$OUT"/*-mac.zip "$OUT"/*-source.zip "$OUT"/SHA256SUMS.txt --clobber
