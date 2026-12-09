@@ -60,6 +60,8 @@ DEFAULT_SETTINGS = {
     "stems_model": "htdemucs",  # htdemucs (4 stems) | htdemucs_6s (adds guitar and piano)
     "stems_format": "mp3",      # mp3 (320 kbps) | wav (16-bit)
     "settings_rev": 2,
+    "update_check": True,       # ask GitHub once a day whether a newer release exists
+    "update_skip": "",          # a version the user said "later" to
 }
 STEMS_FORMATS = ["mp3", "wav"]
 STEMS_MODELS = ["htdemucs", "htdemucs_6s"]
@@ -296,6 +298,7 @@ class Manager:
                 "notice": self.notice,
                 "analyzer": getattr(globals().get("analyzer"), "status", "checking"),
                 "stems_engine": globals()["stems"].info() if "stems" in globals() else {"status": "checking"},
+                "update": globals()["updates"].info() if "updates" in globals() else None,
                 "totals": {
                     "speed": sum(j["speed"] or 0 for j in jobs if j["status"] == "downloading"),
                     "active": sum(1 for j in jobs if j["status"] in ACTIVE),
@@ -323,6 +326,10 @@ class Manager:
                     self.settings[k] = bool(patch[k])
             if "stems_auto" in patch:
                 self.settings["stems_auto"] = bool(patch["stems_auto"])
+            if "update_check" in patch:
+                self.settings["update_check"] = bool(patch["update_check"])
+            if "update_skip" in patch:
+                self.settings["update_skip"] = str(patch["update_skip"])[:20]
             if "stems_format" in patch:
                 if patch["stems_format"] not in STEMS_FORMATS:
                     raise HTTPException(400, "Unknown stems format")
@@ -784,15 +791,48 @@ analyzer = Analyzer(mgr)
 
 # ---------------------------------------------------------------- stems (Demucs)
 STEMS_VERSION = 1  # bump to reinstall the engine when the pinned packages change
-STEMS_PACKAGES = ["torch==2.7.1", "torchaudio==2.7.1", "demucs==4.0.1", "numpy<2"]
+STEMS_TORCH = ["torch==2.7.1", "torchaudio==2.7.1"]
+STEMS_PACKAGES = ["demucs==4.0.1", "numpy<2"]
+
+
+def has_nvidia() -> bool:
+    """An NVIDIA GPU with its driver: stems then use CUDA (many times faster than the CPU)."""
+    if sys.platform == "darwin":
+        return False
+    if os.path.exists("/proc/driver/nvidia/version"):
+        return True
+    smi = shutil.which("nvidia-smi") or (r"C:\Windows\System32\nvidia-smi.exe" if IS_WIN else None)
+    if not smi or not os.path.exists(smi):
+        return False
+    try:
+        return subprocess.run([smi, "-L"], capture_output=True, timeout=10, **NO_WINDOW).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def torch_index() -> Optional[str]:
+    """Which PyTorch build to install for stems.
+
+    NVIDIA GPU (Windows or Linux): the CUDA build (a bigger download, much faster splits).
+    Linux without one: the CPU-only build. PyPI's default Linux build bundles about 3 GB of CUDA
+    libraries that such a machine can't use. Windows and macOS: PyPI's default build is right
+    (CPU on Windows, Apple GPU on Apple Silicon).
+    """
+    if os.environ.get("CS999_TORCH_INDEX"):
+        return os.environ["CS999_TORCH_INDEX"]
+    if has_nvidia():
+        return "https://download.pytorch.org/whl/cu126"
+    if sys.platform.startswith("linux"):
+        return "https://download.pytorch.org/whl/cpu"
+    return None
 
 
 class Stems:
     """Splits finished tracks into stems (vocals, drums, bass, other…) with Demucs, one at a time.
 
     The engine (Python 3.11 + PyTorch + Demucs, under 1 GB) is not shipped with the app: it is set up
-    once, on request, in its own folder in the app's data directory, using uv. Stems are 16-bit WAVs in
-    a "Stems/<track>" folder next to the track.
+    once, on request, in its own folder in the app's data directory, using uv. Stems are 320 kbps MP3s
+    (or 16-bit WAVs) in a "Stems/<track>" folder next to the track.
     """
     HOME = DATA_DIR / "stems"
     ENV, PYS, CACHE, MODELS = HOME / "env", HOME / "python", HOME / "cache", HOME / "models"
@@ -873,7 +913,12 @@ class Stems:
             uv = self._uv()
             if not self.python().exists():
                 self._step("Getting Python 3.11…", [*uv, "venv", "--python", "3.11", "--python-preference", "only-managed", "--seed", str(self.ENV)], 900)
-            self._step("Downloading PyTorch and Demucs (a few hundred MB)…",
+            idx = torch_index()
+            gpu = idx and "/cu" in idx
+            self._step("Downloading PyTorch for your NVIDIA GPU (about 2.5 GB)…" if gpu else "Downloading PyTorch (a few hundred MB)…",
+                       [*uv, "pip", "install", "--python", str(self.python()), *STEMS_TORCH,
+                        *(["--index-url", idx] if idx else [])], 3600)
+            self._step("Downloading Demucs…",
                        [*uv, "pip", "install", "--python", str(self.python()), *STEMS_PACKAGES], 3600)
             r = self._step("Downloading the stems model…",
                            [str(self.python()), "-P", str(APP_DIR / "stems_worker.py"), "warmup", "htdemucs"], 1800)
@@ -987,6 +1032,75 @@ class Stems:
 stems = Stems(mgr)
 
 
+# ---------------------------------------------------------------- update notices
+UPDATE_REPO = "KIIIIYAANI/cloudsound_999"
+
+
+def version_tuple(v: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3]) or (0,)
+
+
+class Updates:
+    """Asks GitHub for the newest release (once at start, then every 12 hours) so the app can say
+    when a new version is out. It sends nothing about the user: one anonymous request to GitHub's
+    public API. Settings → "Tell me when a new version is out" turns it off."""
+    API = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
+
+    def __init__(self, m: "Manager"):
+        self.m = m
+        self.latest: Optional[dict] = None
+        self.checked = 0.0
+        self.error = ""
+        self.wake = threading.Event()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _asset(self, assets: list[dict]) -> Optional[str]:
+        names = {a.get("name", ""): a.get("browser_download_url") for a in assets}
+        want = ".dmg" if sys.platform == "darwin" else "-windows.zip" if IS_WIN else "-source.zip"
+        return next((u for n, u in names.items() if n.endswith(want)), None)
+
+    def check(self):
+        import urllib.request
+        req = urllib.request.Request(self.API, headers={"Accept": "application/vnd.github+json",
+                                                        "User-Agent": f"cloudsound_999/{APP_VERSION}"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                d = json.loads(r.read())
+            if d.get("draft") or d.get("prerelease"):
+                return
+            v = str(d.get("tag_name", "")).lstrip("vV")
+            self.latest = {"version": v, "name": d.get("name") or v, "page": d.get("html_url"),
+                           "download": self._asset(d.get("assets") or []) or d.get("html_url"),
+                           "notes": (d.get("body") or "")[:1500]}
+            self.error = ""
+        except Exception as e:  # noqa: BLE001  (offline, rate-limited…: try again later)
+            self.error = str(e)[:200]
+        finally:
+            self.checked = time.time()
+            self.m.touch()
+
+    def info(self) -> Optional[dict]:
+        """The newer release, if there is one and the user hasn't put it off."""
+        s = self.m.settings
+        if not self.latest or not s.get("update_check", True) or APP_VERSION == "dev":
+            return None
+        v = self.latest["version"]
+        if version_tuple(v) <= version_tuple(APP_VERSION) or s.get("update_skip") == v:
+            return None
+        return {**self.latest, "current": APP_VERSION}
+
+    def _run(self):
+        time.sleep(5)  # let the app finish starting first
+        while True:
+            if self.m.settings.get("update_check", True) and not os.environ.get("CS999_NO_UPDATE_CHECK"):
+                self.check()
+            self.wake.wait(12 * 3600)
+            self.wake.clear()
+
+
+updates = Updates(mgr)
+
+
 class AddBody(BaseModel):
     urls: list[str]
 
@@ -1075,16 +1189,47 @@ def stems_uninstall():
     return stems.info()
 
 
+def reveal_path(target: Optional[str], folder: Optional[str] = None):
+    """Show a file selected in Finder / Explorer / the Linux file manager (or open a folder)."""
+    folder = folder or (os.path.dirname(target) if target else None)
+    if sys.platform == "darwin":
+        subprocess.run(["open", "-R", target] if target else ["open", folder or ""])
+    elif IS_WIN:
+        if target:
+            subprocess.Popen(f'explorer /select,"{os.path.normpath(target)}"')
+        elif folder and os.path.isdir(folder):
+            os.startfile(folder)  # type: ignore[attr-defined]
+    else:
+        # Freedesktop file-manager interface (Nautilus, Dolphin, Nemo, Thunar…) selects the file;
+        # without it, open the folder with the default app.
+        if target and shutil.which("gdbus"):
+            uri = Path(target).resolve().as_uri()
+            r = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
+                                "--object-path", "/org/freedesktop/FileManager1",
+                                "--method", "org.freedesktop.FileManager1.ShowItems", f"['{uri}']", ""],
+                               capture_output=True, timeout=5)
+            if r.returncode == 0:
+                return
+        if folder and os.path.isdir(folder) and shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+
+
+@app.post("/api/update/check")
+def update_check():
+    """Check for a new version now (Settings → Check now)."""
+    updates.check()
+    return {"update": updates.info(), "latest": (updates.latest or {}).get("version"),
+            "current": APP_VERSION, "error": updates.error}
+
+
 @app.post("/api/stems/reveal")
 def stems_reveal(body: IdsBody):
     j = mgr.jobs.get(body.ids[0]) if body.ids else None
     files = [f for f in (j.stems_files if j else []) if os.path.exists(f)]
     if not files:
         raise HTTPException(404, "No stems for this track yet")
-    if sys.platform == "darwin":
-        subprocess.run(["open", "-R", files[0]])
-    elif IS_WIN:
-        subprocess.Popen(f'explorer /select,"{os.path.normpath(files[0])}"')
+    reveal_path(files[0])
     return {"ok": True}
 
 
@@ -1178,11 +1323,11 @@ def settings(patch: dict):
 
 @app.post("/api/choose-folder")
 def choose_folder():
-    """Native folder picker: AppleScript on macOS, the Windows folder dialog via PowerShell."""
+    """Native folder picker: AppleScript on macOS, the Windows folder dialog via PowerShell, zenity/kdialog on Linux."""
     if IS_WIN:
         return _choose_folder_windows()
     if sys.platform != "darwin":
-        raise HTTPException(501, "No native folder picker here; type a path instead")
+        return _choose_folder_linux()
     start = mgr.settings["output_dir"].replace('"', '\\"')
     script = (
         f'set d to POSIX file "{start}"\n'
@@ -1197,6 +1342,24 @@ def choose_folder():
     if r.returncode != 0:
         return {"cancelled": True}
     mgr.update_settings({"output_dir": r.stdout.strip()})
+    return {"cancelled": False, "output_dir": mgr.settings["output_dir"]}
+
+
+def _choose_folder_linux():
+    """GTK (zenity) or KDE (kdialog) folder picker, whichever the desktop has."""
+    start = mgr.settings["output_dir"]
+    if shutil.which("zenity"):
+        cmd = ["zenity", "--file-selection", "--directory", "--title=cloudsound_999: save audio to",
+               f"--filename={start.rstrip('/')}/"]
+    elif shutil.which("kdialog"):
+        cmd = ["kdialog", "--getexistingdirectory", start, "--title", "cloudsound_999: save audio to"]
+    else:
+        raise HTTPException(501, "No folder picker found (install zenity or kdialog), or type a path instead")
+    r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, **TEXT_IO)
+    path = r.stdout.strip()
+    if r.returncode != 0 or not path:
+        return {"cancelled": True}
+    mgr.update_settings({"output_dir": path})
     return {"cancelled": False, "output_dir": mgr.settings["output_dir"]}
 
 
@@ -1223,16 +1386,7 @@ def _choose_folder_windows():
 def reveal(body: IdsBody):
     j = mgr.jobs.get(body.ids[0]) if body.ids else None
     target = (j.final_path if j and j.final_path and os.path.exists(j.final_path) else None)
-    if sys.platform == "darwin":
-        if target:
-            subprocess.run(["open", "-R", target])
-        else:
-            subprocess.run(["open", mgr.settings["output_dir"]])
-    elif IS_WIN:
-        if target:
-            subprocess.Popen(f'explorer /select,"{os.path.normpath(target)}"')
-        elif os.path.isdir(mgr.settings["output_dir"]):
-            os.startfile(mgr.settings["output_dir"])  # type: ignore[attr-defined]
+    reveal_path(target, None if target else mgr.settings["output_dir"])
     return {"ok": True}
 
 

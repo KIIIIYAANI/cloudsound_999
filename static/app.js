@@ -527,10 +527,32 @@ function renderStemsCell(td, j) {
   td.title = title;
 }
 
+// ---------------------------------------------------------------- update notice
+let shownUpdate = "";
+function renderUpdate() {
+  const u = state.update, b = $("#updateBanner");
+  b.hidden = !u;
+  if (!u) { shownUpdate = ""; return; }
+  if (shownUpdate === u.version) return;
+  shownUpdate = u.version;
+  const p = health && health.platform;
+  const how = p === "darwin" ? "Download the new DMG and drag the app to Applications again. Your settings and tracks stay."
+    : p === "win32" ? "Download the new zip, quit this app, and extract it over the old folder. Your settings and tracks stay."
+    : "In the app's folder, run <code>git pull</code> (or download the new source zip), then restart it.";
+  b.innerHTML = `<span><strong>cloudsound_999 ${esc(u.version)} is out</strong> <span class="muted">(you have ${esc(u.current)})</span>. ${how}</span>
+    <span class="acts"><a class="btn small primary" href="${esc(u.download)}" target="_blank" rel="noopener">Download</a>
+    <a class="btn small" href="${esc(u.page)}" target="_blank" rel="noopener">What's new</a>
+    <button class="btn small" id="updateLater">Later</button></span>`;
+  $("#updateLater").onclick = () => api("/api/settings", { update_skip: u.version }).catch((e) => toast(e.message));
+}
+
 // ---------------------------------------------------------------- drag out (song, all stems, one stem)
 // In the Mac app a native drag carries real files (several at once). In Chromium (the Windows app and
 // browsers) an HTML drag with DownloadURL carries one file, so "all stems" goes out as one zip there.
-const IS_WIN_UI = /Windows/i.test(navigator.userAgent);
+const FILE_MANAGER = () => {
+  const p = (health && health.platform) || (/Windows/i.test(navigator.userAgent) ? "win32" : /Mac/i.test(navigator.userAgent) ? "darwin" : "linux");
+  return p === "win32" ? "Explorer" : p === "darwin" ? "Finder" : "your file manager";
+};
 async function openDragOut(id) {
   const j = state.jobs.find((x) => x.id === id);
   if (!j || j.status !== "done") { toast("Only finished downloads can be dragged out."); return; }
@@ -554,9 +576,8 @@ async function openDragOut(id) {
   $("#dragTitle").textContent = j.title;
   $("#dragHint").textContent = (f.stems.length ? "" : "No stems yet: use Split first. ")
     + (NATIVE ? "Drag a tile into your DAW, Finder or the desktop."
-      : "Drag a tile onto the desktop, a folder or your DAW. To get every stem as separate files, use Show in "
-        + (IS_WIN_UI ? "Explorer" : "Finder") + " and drag them from there.");
-  $("#dragReveal").textContent = IS_WIN_UI ? "Show in Explorer" : "Show in Finder";
+      : `Drag a tile onto the desktop, a folder or your DAW. To get every stem as separate files, use Show in ${FILE_MANAGER()} and drag them from there.`);
+  $("#dragReveal").textContent = FILE_MANAGER() === "your file manager" ? "Show in folder" : `Show in ${FILE_MANAGER()}`;
   $("#dragReveal").onclick = () => api(f.stems.length ? "/api/stems/reveal" : "/api/reveal", { ids: [id] }).catch((e) => toast(e.message));
   $("#dragDlg").showModal();
 }
@@ -696,6 +717,7 @@ function render() {
   $("#sbAnalyzer").textContent = { installing: "BPM/key: installing analyser…", unavailable: "BPM/key: unavailable", checking: "" }[an]
     ?? (todo ? `BPM/key: analysing ${todo}…` : `BPM/key: ${an === "essentia" ? "Essentia" : "basic"}`);
   renderStems();
+  renderUpdate();
   const all = $("#selAll");
   all.checked = jobs.length > 0 && jobs.every((j) => selected.has(j.id));
   all.indeterminate = !all.checked && jobs.some((j) => selected.has(j.id));
@@ -726,7 +748,9 @@ function renderHealth() {
     const win = health.platform === "win32";
     const how = win
       ? `The Windows app ships with both in its <code>tools</code> folder, so try extracting the zip again. Or install them with <code>winget install yt-dlp.yt-dlp Gyan.FFmpeg</code>, then restart cloudsound_999.`
-      : `Install with Homebrew: <code>brew install ${missing.join(" ")}</code> (or <code>pipx install yt-dlp</code>), then reload this page.`;
+      : health.platform === "darwin"
+        ? `Install with Homebrew: <code>brew install ${missing.join(" ")}</code> (or <code>pipx install yt-dlp</code>), then reload this page.`
+        : `Install ${missing.includes("ffmpeg") ? "ffmpeg with your package manager (for example <code>sudo apt install ffmpeg</code>)" : ""}${missing.length > 1 ? " and " : ""}${missing.includes("yt-dlp") ? "yt-dlp with <code>pipx install yt-dlp</code> (distro packages are often too old)" : ""}, then reload this page.`;
     b.innerHTML = `<strong>Missing: ${missing.join(", ")}.</strong> ` +
       (missing.includes("yt-dlp") ? "Downloads can't start without yt-dlp. " : "Without ffmpeg, audio can't be converted and cover art can't be embedded. ") + how;
   }
@@ -806,6 +830,7 @@ async function openSettings() {
   $("#setThumb").checked = !!s.embed_thumbnail;
   $("#setBpmRange").value = s.bpm_range || "78-155";
   $("#setStemsAuto").checked = !!s.stems_auto;
+  $("#setUpdates").checked = s.update_check !== false;
   $("#setStemsModel").value = s.stems_model || "htdemucs";
   $("#setStemsFormat").value = s.stems_format || "mp3";
   const dlg = $("#settingsDlg");
@@ -823,6 +848,7 @@ async function openSettings() {
         embed_thumbnail: $("#setThumb").checked,
         bpm_range: $("#setBpmRange").value,
         stems_auto: auto,
+        update_check: $("#setUpdates").checked,
         stems_model: $("#setStemsModel").value,
         stems_format: $("#setStemsFormat").value,
       });
@@ -917,6 +943,14 @@ function wire() {
     m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + "px";
   });
   $("#stemsEngineBtn").addEventListener("click", stemsEngineAction);
+  $("#checkUpdatesBtn").addEventListener("click", async () => {
+    try {
+      await api("/api/settings", { update_skip: "" });
+      const r = await api("/api/update/check", {});
+      toast(r.update ? `Version ${r.update.version} is available.` : r.error ? "Couldn't reach GitHub. Try again later."
+        : `You have the newest version (${r.current}).`);
+    } catch (e) { toast(e.message); }
+  });
   $("#ctx").addEventListener("click", (e) => {
     const b = e.target.closest("[data-cmd]"); if (!b) return;
     $("#ctx").hidden = true; cmd(b.dataset.cmd);
