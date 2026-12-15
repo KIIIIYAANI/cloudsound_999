@@ -161,6 +161,10 @@ BOT_HINT = ("YouTube asked to confirm you're not a bot. This happens on VPNs and
             "Turn off the VPN or wait a while, then retry.")
 
 
+CHALLENGE_HINT = ("The site showed an anti-bot check. This happens on VPNs and cloud servers. "
+                  "Turn off the VPN or wait a while, update yt-dlp, then retry.")
+
+
 def friendly_error(url: str, msg: str) -> str:
     """Turn the commonest yt-dlp failures into a plain next step."""
     if is_youtube(url) and not js_runtime():
@@ -170,6 +174,8 @@ def friendly_error(url: str, msg: str) -> str:
         return IMPERSONATE_HINT
     if "confirm you" in low and "not a bot" in low:
         return BOT_HINT
+    if "client challenge" in low:
+        return CHALLENGE_HINT
     return msg
 
 

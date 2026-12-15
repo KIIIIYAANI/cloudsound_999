@@ -58,7 +58,7 @@ def main():
     results.append(("Spotify refused", "Spotify" in notice and "DRM" in notice, notice[:90]))
     for name, url in SITES:
         ok, detail = try_site(name, url)
-        if not ok and "not a bot" in detail:
+        if not ok and ("not a bot" in detail or "anti-bot" in detail):
             ok, detail = None, "skipped: the site blocks this cloud machine (" + detail[:60] + ")"
         results.append((name, ok, detail))
     print("\nSite check:")
