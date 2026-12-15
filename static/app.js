@@ -751,8 +751,8 @@ function renderHealth() {
     const how = win
       ? `The Windows app ships with both in its <code>tools</code> folder, so try extracting the zip again. Or install them with <code>winget install yt-dlp.yt-dlp Gyan.FFmpeg</code>, then restart cloudsound_999.`
       : health.platform === "darwin"
-        ? `Install with Homebrew: <code>brew install ${missing.join(" ")}</code> (or <code>pipx install yt-dlp</code>), then reload this page.`
-        : `Install ${missing.includes("ffmpeg") ? "ffmpeg with your package manager (for example <code>sudo apt install ffmpeg</code>)" : ""}${missing.length > 1 ? " and " : ""}${missing.includes("yt-dlp") ? "yt-dlp with <code>pipx install yt-dlp</code> (distro packages are often too old)" : ""}, then reload this page.`;
+        ? `Install with Homebrew: <code>brew install ${missing.join(" ")}</code> (or <code>pipx install "yt-dlp[default,curl-cffi]"</code>), then reload this page.`
+        : `Install ${missing.includes("ffmpeg") ? "ffmpeg with your package manager (for example <code>sudo apt install ffmpeg</code>)" : ""}${missing.length > 1 ? " and " : ""}${missing.includes("yt-dlp") ? "yt-dlp with <code>pipx install \"yt-dlp[default,curl-cffi]\"</code> (distro packages are often too old)" : ""}, then reload this page.`;
     b.innerHTML = `<strong>Missing: ${missing.join(", ")}.</strong> ` +
       (missing.includes("yt-dlp") ? "Downloads can't start without yt-dlp. " : "Without ffmpeg, audio can't be converted and cover art can't be embedded. ") + how;
   }

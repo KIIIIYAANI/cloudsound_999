@@ -34,7 +34,7 @@ fi
 for tool in yt-dlp ffmpeg; do
   if ! command -v "$tool" >/dev/null 2>&1 && [ ! -x "/opt/homebrew/bin/$tool" ] && [ ! -x "/usr/local/bin/$tool" ]; then
     if [ "$tool" = yt-dlp ] && [ "$(uname)" != Darwin ]; then
-      hint="pipx install yt-dlp   (distro packages are often too old for SoundCloud)"
+      hint="pipx install \"yt-dlp[default,curl-cffi]\"   (distro packages are often too old)"
     else
       hint="$(install_hint "$tool" "$tool" "$tool" "$tool")"
     fi

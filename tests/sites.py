@@ -58,11 +58,13 @@ def main():
     results.append(("Spotify refused", "Spotify" in notice and "DRM" in notice, notice[:90]))
     for name, url in SITES:
         ok, detail = try_site(name, url)
+        if not ok and "not a bot" in detail:
+            ok, detail = None, "skipped: the site blocks this cloud machine (" + detail[:60] + ")"
         results.append((name, ok, detail))
     print("\nSite check:")
     for name, ok, detail in results:
-        print(f"  {'PASS' if ok else 'FAIL'}  {name:16} {detail}")
-    if not all(ok for _, ok, _ in results):
+        print(f"  {'SKIP' if ok is None else 'PASS' if ok else 'FAIL'}  {name:16} {detail}")
+    if any(ok is False for _, ok, _ in results):
         sys.exit(1)
 
 

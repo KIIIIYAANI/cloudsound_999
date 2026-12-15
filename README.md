@@ -29,7 +29,7 @@ yt-dlp and FFmpeg are included in its `tools` folder. The app opens in its own w
 
 ## Install (Linux)
 
-1. Install the tools. On Ubuntu or Debian: `sudo apt install python3 python3-venv ffmpeg pipx`, then `pipx install yt-dlp`. Distro yt-dlp packages are often too old. For YouTube links, also install [Deno](https://deno.com) (`curl -fsSL https://deno.land/install.sh | sh`). On Fedora use `dnf`, and on Arch use `pacman`.
+1. Install the tools. On Ubuntu or Debian: `sudo apt install python3 python3-venv ffmpeg pipx`, then `pipx install "yt-dlp[default,curl-cffi]"` (the curl-cffi add-on is needed for Bandcamp). Distro yt-dlp packages are often too old. For YouTube links, also install [Deno](https://deno.com) (`curl -fsSL https://deno.land/install.sh | sh`). On Fedora use `dnf`, and on Arch use `pacman`.
 2. Get the code: `git clone https://github.com/KIIIIYAANI/cloudsound_999` (or download the source zip from [Releases](https://github.com/KIIIIYAANI/cloudsound_999/releases/latest) and extract it).
 3. Run `linux/install.sh` once. It adds **cloudsound_999** to your app menu. The menu entry starts the app and opens it in its own window (Chrome, Chromium, Brave or Edge app mode, otherwise your default browser). You can also start it with `./run.sh`.
 4. To update, run `git pull` in the folder (the app tells you when a new version is out).

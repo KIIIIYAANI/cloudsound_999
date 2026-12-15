@@ -155,6 +155,24 @@ YT_HINT = ("YouTube needs Deno to download. Install it (deno.com: Mac `brew inst
            "Linux `curl -fsSL https://deno.land/install.sh | sh`), then retry.")
 
 
+IMPERSONATE_HINT = ("This site needs yt-dlp's curl-cffi add-on. Install it with "
+                    "`pipx install \"yt-dlp[default,curl-cffi]\" --force` (Mac: `brew upgrade yt-dlp`), then retry.")
+BOT_HINT = ("YouTube asked to confirm you're not a bot. This happens on VPNs and cloud servers. "
+            "Turn off the VPN or wait a while, then retry.")
+
+
+def friendly_error(url: str, msg: str) -> str:
+    """Turn the commonest yt-dlp failures into a plain next step."""
+    if is_youtube(url) and not js_runtime():
+        return YT_HINT
+    low = msg.lower()
+    if "impersonat" in low:
+        return IMPERSONATE_HINT
+    if "confirm you" in low and "not a bot" in low:
+        return BOT_HINT
+    return msg
+
+
 def tool_status() -> dict:
     out = {}
     for name, args in (("yt-dlp", ["--version"]), ("ffmpeg", ["-version"])):
@@ -465,8 +483,7 @@ class Manager:
             capture_output=True, timeout=180, stdin=subprocess.DEVNULL, **TEXT_IO, **NO_WINDOW,
         )
         if r.returncode != 0:
-            msg = (r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1]
-            return YT_HINT if is_youtube(url) and not js_runtime() else msg
+            return friendly_error(url, (r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1])
         info = json.loads(r.stdout)
         if info.get("_type") != "playlist":
             out.append((info.get("webpage_url") or url, info.get("title") or ""))
@@ -619,9 +636,7 @@ class Manager:
                     globals()["stems"].wake.set()
             else:
                 j.status = "error"
-                j.error = last_err or f"yt-dlp exited with code {code}"
-                if is_youtube(j.url) and not js_runtime():
-                    j.error = YT_HINT
+                j.error = friendly_error(j.url, last_err or f"yt-dlp exited with code {code}")
             self.touch(save=True)
 
     def _remember(self, j: Job, path: str):
