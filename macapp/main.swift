@@ -406,7 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     @objc func showLog() { NSWorkspace.shared.activateFileViewerSelecting([logURL]) }
     @objc func openYtdlp() { NSWorkspace.shared.open(URL(string: "https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md")!) }
     @objc func about() {
-        let credits = NSAttributedString(string: "A local SoundCloud audio console powered by yt-dlp.\nOnly download audio you have the rights to.",
+        let credits = NSAttributedString(string: "A local audio console for SoundCloud, YouTube, Bandcamp, Mixcloud and more, powered by yt-dlp.\nOnly download audio you have the rights to.",
                                          attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }

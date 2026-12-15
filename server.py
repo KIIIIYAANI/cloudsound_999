@@ -1,4 +1,4 @@
-"""cloudsound_999 — local SoundCloud audio acquisition console.
+"""cloudsound_999 — local audio acquisition console (SoundCloud, YouTube, Bandcamp, Mixcloud and more via yt-dlp).
 
 FastAPI backend. Each download runs the `yt-dlp` CLI in its own process group
 (so pause = SIGSTOP the whole group, including any ffmpeg child; resume =
@@ -47,6 +47,24 @@ JOBS_FILE = STATE_DIR / "jobs.json"
 
 # CS999_TEST_HOSTS lets the automated build test download from a local test server.
 TEST_HOSTS = {h.strip() for h in os.environ.get("CS999_TEST_HOSTS", "").split(",") if h.strip()}
+
+# Streaming services that lock their audio with DRM. yt-dlp can't save from them, so the
+# app says why instead of showing a cryptic yt-dlp error. Every other site goes to yt-dlp,
+# which supports SoundCloud, YouTube, Bandcamp, Mixcloud, Vimeo, Audiomack and ~1800 more.
+DRM_SERVICES = {
+    "spotify.com": "Spotify", "spotify.link": "Spotify",
+    "music.apple.com": "Apple Music", "itunes.apple.com": "Apple Music",
+    "tidal.com": "Tidal", "deezer.com": "Deezer", "deezer.page.link": "Deezer",
+    "music.amazon.com": "Amazon Music", "music.amazon.co.uk": "Amazon Music",
+    "music.amazon.de": "Amazon Music", "pandora.com": "Pandora", "qobuz.com": "Qobuz",
+}
+
+
+def drm_service(host: str) -> str:
+    for dom, name in DRM_SERVICES.items():
+        if host == dom or host.endswith("." + dom):
+            return name
+    return ""
 AUDIO_FORMATS = ["original", "mp3", "m4a", "opus", "flac", "wav"]
 DEFAULT_SETTINGS = {
     "output_dir": str(Path.home() / "Music" / "cloudsound_999"),
@@ -111,6 +129,32 @@ def which(name: str) -> Optional[str]:
     return None
 
 
+def js_runtime() -> tuple[str, str] | None:
+    """YouTube needs a JavaScript runtime (Deno preferred, Node or Bun also work) for yt-dlp."""
+    for name in ("deno", "node", "bun"):
+        p = which(name)
+        if p:
+            return name, p
+    return None
+
+
+def js_args() -> list[str]:
+    rt = js_runtime()
+    if not rt:
+        return []
+    # the solver scripts ship inside the official yt-dlp builds; pip/brew installs fetch them from GitHub
+    return ["--js-runtimes", f"{rt[0]}:{rt[1]}", "--remote-components", "ejs:github"]
+
+
+def is_youtube(url: str) -> bool:
+    h = (urlparse(url).hostname or "").lower()
+    return h in ("youtu.be", "youtube.com") or h.endswith(".youtube.com")
+
+
+YT_HINT = ("YouTube needs Deno to download. Install it (deno.com: Mac `brew install deno`, "
+           "Linux `curl -fsSL https://deno.land/install.sh | sh`), then retry.")
+
+
 def tool_status() -> dict:
     out = {}
     for name, args in (("yt-dlp", ["--version"]), ("ffmpeg", ["-version"])):
@@ -124,6 +168,8 @@ def tool_status() -> dict:
             except Exception:
                 version = "unknown"
         out[name] = {"found": bool(path), "path": path, "version": version}
+    rt = js_runtime()
+    out["js"] = {"found": bool(rt), "name": rt[0] if rt else None, "path": rt[1] if rt else None}
     return out
 
 
@@ -358,9 +404,14 @@ class Manager:
             if not re.match(r"^https?://", url):
                 url = "https://" + url
             host = (urlparse(url).hostname or "").lower()
-            if not (host == "soundcloud.com" or host.endswith(".soundcloud.com") or host == "snd.sc"
-                    or host in TEST_HOSTS):
-                self.notice = f"Skipped non-SoundCloud URL: {raw.strip()}"
+            if not host or (" " in host):
+                self.notice = f"Skipped: not a web link: {raw.strip()}"
+                self.touch()
+                continue
+            locked = drm_service(host)
+            if locked:
+                self.notice = (f"Skipped {locked} link: {locked} audio is copy-protected (DRM), so no app can "
+                               "save it. Paste a SoundCloud, Bandcamp, YouTube or Mixcloud link to the same song.")
                 self.touch()
                 continue
             threading.Thread(target=self._expand, args=(url,), daemon=True).start()
@@ -379,23 +430,11 @@ class Manager:
         entries: list[tuple[str, str]] = []
         err = None
         try:
-            r = subprocess.run(
-                [ytdlp, "--flat-playlist", "-J", "--no-warnings", *(["--encoding", "utf-8"] if IS_WIN else []), url],
-                capture_output=True, timeout=120, stdin=subprocess.DEVNULL, **TEXT_IO, **NO_WINDOW,
-            )
-            if r.returncode != 0:
-                err = (r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1]
-            else:
-                info = json.loads(r.stdout)
-                if info.get("_type") == "playlist":
-                    for e in info.get("entries") or []:
-                        u = e.get("webpage_url") or e.get("url")
-                        if u:
-                            entries.append((u, e.get("title") or ""))
-                else:
-                    entries.append((info.get("webpage_url") or url, info.get("title") or ""))
+            err = self._resolve(ytdlp, url, entries, depth=0)
         except Exception as e:  # noqa: BLE001
             err = str(e)
+        if entries:
+            err = None  # some nested lists failed, but we found tracks
         with self.lock:
             if placeholder.id not in self.order:  # user removed it while resolving
                 return
@@ -414,6 +453,37 @@ class Manager:
                     self.jobs[j.id] = j
                     self.order.insert(idx + k, j.id)
         self.touch(save=True)
+
+    NESTED = ("Tab", "Playlist", "Album", "User", "Channel", "Set")
+
+    def _resolve(self, ytdlp: str, url: str, out: list, depth: int) -> str | None:
+        """List the tracks at a URL. Artist/channel pages that list albums, playlists or
+        channel tabs (YouTube, Bandcamp, Mixcloud) are opened one more level."""
+        r = subprocess.run(
+            [ytdlp, "--flat-playlist", "-J", "--no-warnings", *(["--encoding", "utf-8"] if IS_WIN else []),
+             *js_args(), url],
+            capture_output=True, timeout=180, stdin=subprocess.DEVNULL, **TEXT_IO, **NO_WINDOW,
+        )
+        if r.returncode != 0:
+            msg = (r.stderr.strip().splitlines() or ["yt-dlp failed"])[-1]
+            return YT_HINT if is_youtube(url) and not js_runtime() else msg
+        info = json.loads(r.stdout)
+        if info.get("_type") != "playlist":
+            out.append((info.get("webpage_url") or url, info.get("title") or ""))
+            return None
+        err = None
+        for e in info.get("entries") or []:
+            if not e:
+                continue
+            u = e.get("webpage_url") or e.get("url") or ""
+            if not u.startswith(("http://", "https://")):
+                continue
+            nested = e.get("_type") == "playlist" or any(k in (e.get("ie_key") or "") for k in self.NESTED)
+            if nested and depth < 2 and u != url:
+                err = self._resolve(ytdlp, u, out, depth + 1) or err
+            else:
+                out.append((u, e.get("title") or ""))
+        return err
 
     # -- scheduler
     def _scheduler(self):
@@ -442,11 +512,12 @@ class Manager:
             "-f", "bestaudio/best", "-x",
             "--audio-format", "best" if s["audio_format"] == "original" else s["audio_format"],
             "--audio-quality", "320K" if s["audio_format"] == "mp3" else "0",
-            "-o", os.path.join(out_dir, "%(uploader)s - %(title)s [%(id)s].%(ext)s"),
+            "-o", os.path.join(out_dir, "%(uploader,channel,artist|Unknown)s - %(title)s [%(id)s].%(ext)s"),
             "--exec", "after_move:echo CSDONE {}",
         ]
         if IS_WIN:
             cmd += ["--encoding", "utf-8"]
+        cmd += js_args()
         if s.get("rate_limit_kb"):
             cmd += ["--limit-rate", f"{int(s['rate_limit_kb'])}K"]
         ff = which("ffmpeg")
@@ -549,6 +620,8 @@ class Manager:
             else:
                 j.status = "error"
                 j.error = last_err or f"yt-dlp exited with code {code}"
+                if is_youtube(j.url) and not js_runtime():
+                    j.error = YT_HINT
             self.touch(save=True)
 
     def _remember(self, j: Job, path: str):

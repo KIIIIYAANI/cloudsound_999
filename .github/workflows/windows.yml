@@ -57,6 +57,12 @@ jobs:
           cp "$(find tools-dl/uv -name uv.exe | head -1)" tools/uv.exe
           curl -sSL -o tools/LICENSE-uv.txt https://raw.githubusercontent.com/astral-sh/uv/main/LICENSE-MIT
           tools/uv.exe --version
+          # Deno lets yt-dlp solve YouTube's JavaScript challenges; without it YouTube links fail
+          curl -sSL -o tools-dl/deno.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip
+          unzip -q -o tools-dl/deno.zip -d tools-dl/deno
+          cp tools-dl/deno/deno.exe tools/deno.exe
+          curl -sSL -o tools/LICENSE-deno.txt https://raw.githubusercontent.com/denoland/deno/main/LICENSE.md
+          tools/deno.exe --version
 
       - name: Build app (PyInstaller)
         run: |

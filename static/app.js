@@ -740,8 +740,10 @@ function renderHealth() {
   const reveal = document.querySelector('#ctx [data-cmd="reveal"]');
   if (reveal && health.platform === "win32") reveal.textContent = "Show in Explorer";
   else if (reveal && health.platform !== "darwin") reveal.textContent = "Show in folder";
-  $("#sbTools").textContent = `yt-dlp ${t["yt-dlp"].found ? t["yt-dlp"].version : "missing"} · ffmpeg ${t.ffmpeg.found ? "ok" : "missing"}`;
-  const missing = Object.entries(t).filter(([, v]) => !v.found).map(([k]) => k);
+  $("#sbTools").textContent = `yt-dlp ${t["yt-dlp"].found ? t["yt-dlp"].version : "missing"} · ffmpeg ${t.ffmpeg.found ? "ok" : "missing"}` +
+    (t.js ? ` · YouTube ${t.js.found ? "ok" : "needs Deno"}` : "");
+  $("#sbTools").title = t.js && !t.js.found ? "YouTube links need Deno (deno.com). Other sites work without it." : "";
+  const missing = Object.entries(t).filter(([k, v]) => k !== "js" && !v.found).map(([k]) => k);
   const b = $("#depsBanner");
   b.hidden = missing.length === 0;
   if (missing.length) {

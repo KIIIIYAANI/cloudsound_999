@@ -133,7 +133,7 @@
   <rect x="0" y="340" width="1440" height="20" fill="#ff5a00"/>
 </svg>
 </div>
-<div id="dropZone" class="dropzone" hidden><div class="dz-card"><div class="dz-big">Drop to queue</div><div class="dz-sub">SoundCloud links are added to the transfer list</div></div></div>
+<div id="dropZone" class="dropzone" hidden><div class="dz-card"><div class="dz-big">Drop to queue</div><div class="dz-sub">Links are added to the transfer list</div></div></div>
 <div class="app">
   <header class="titlebar">
     <div class="brand">
@@ -190,7 +190,7 @@
 
   <form id="addForm" class="addbar" autocomplete="off">
     <label for="urlInput" class="addlabel">Add</label>
-    <input id="urlInput" type="text" placeholder="Paste SoundCloud track or playlist URLs (separate several with spaces)" spellcheck="false">
+    <input id="urlInput" type="text" placeholder="Paste links: SoundCloud, YouTube, Bandcamp, Mixcloud… (separate several with spaces)" spellcheck="false">
     <button class="btn primary" type="submit">Add to queue</button>
   </form>
 
@@ -267,7 +267,7 @@
       <div id="empty" class="empty">
         <div class="empty-mark" aria-hidden="true"></div>
         <p>The queue is empty.</p>
-        <p class="sub">Paste a SoundCloud link above, or drop one onto the window.</p>
+        <p class="sub">Paste a SoundCloud, YouTube, Bandcamp or Mixcloud link above, or drop one onto the window.</p>
       </div>
       </div>
     </section>
@@ -400,7 +400,7 @@
 <dialog id="aboutDlg" class="dlg">
   <form method="dialog">
     <h2>cloudsound_999</h2>
-    <p>A local console that queues SoundCloud audio through <code>yt-dlp</code> and saves it to a folder you choose.</p>
+    <p>A local console that queues audio from SoundCloud, YouTube, Bandcamp, Mixcloud and many more sites through <code>yt-dlp</code> and saves it to a folder you choose.</p>
     <p class="fine" id="aboutVersion"></p>
     <p>BPM and key: read from the file's tags when a DJ tool (Mixed In Key, rekordbox, Serato, Traktor…) has written them; otherwise detected with Essentia. Tempo is cross-checked by two estimators and key by three key profiles; “?” marks results they disagreed on.</p>
     <p class="fine">Respect artists: only download audio you have the rights to.</p>

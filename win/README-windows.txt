@@ -14,14 +14,16 @@ Tip: right-click cloudsound_999.exe > Show more options > Send to > Desktop (cre
 shortcut), or pin it to Start.
 
 INCLUDED
-yt-dlp (downloading), FFmpeg (conversion, tags, cover art) and uv (sets up the optional
-stems engine) are in the "tools" folder.
+yt-dlp (downloading), FFmpeg (conversion, tags, cover art), Deno (lets yt-dlp read
+YouTube) and uv (sets up the optional stems engine) are in the "tools" folder.
 You don't need to install anything else. yt-dlp updates itself about once a week so
-SoundCloud keeps working.
+downloads keep working.
 
 USING IT
-- Paste SoundCloud track, playlist or profile links and click Add to queue. You can
-  also drop links onto the window.
+- Paste SoundCloud, YouTube, Bandcamp or Mixcloud links (tracks, playlists, albums,
+  channels or profiles) and click Add to queue. You can also drop links onto the window.
+- Spotify, Apple Music, Tidal, Deezer and Amazon Music lock their audio (DRM). The app
+  can't save from them and tells you so. Paste a link to the same song from another site.
 - Completed tracks play in the built-in player. The Organize tab lists title, artist,
   BPM and key (Camelot), sortable by any column. Search with Ctrl+F.
 - Downloads are saved as MP3 (320 kbps). Settings can change the format.
@@ -49,5 +51,5 @@ FILES
 App data and log: %LOCALAPPDATA%\cloudsound_999
 To uninstall, delete the app folder and that data folder.
 
-Only download audio you have the rights to. cloudsound_999 is not affiliated with SoundCloud.
+Only download audio you have the rights to. cloudsound_999 is not affiliated with SoundCloud, YouTube, Bandcamp or Mixcloud.
 Source and license (MIT): https://github.com/KIIIIYAANI/cloudsound_999

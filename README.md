@@ -1,6 +1,6 @@
 # cloudsound_999
 
-A local, qBittorrent-style acquisition console and player for SoundCloud audio. Paste track or playlist URLs and they go into a transfer list. `yt-dlp` saves the audio into a folder you choose, with live progress, speed, ETA, and pause / resume / remove.
+A local, qBittorrent-style acquisition console and player for audio from SoundCloud, YouTube, Bandcamp, Mixcloud and the other sites yt-dlp supports. Paste track or playlist URLs and they go into a transfer list. `yt-dlp` saves the audio into a folder you choose, with live progress, speed, ETA, and pause / resume / remove.
 
 Everything runs on your machine. The server listens only on `127.0.0.1`.
 
@@ -29,14 +29,14 @@ yt-dlp and FFmpeg are included in its `tools` folder. The app opens in its own w
 
 ## Install (Linux)
 
-1. Install the tools. On Ubuntu or Debian: `sudo apt install python3 python3-venv ffmpeg pipx`, then `pipx install yt-dlp`. Distro yt-dlp packages are often too old for SoundCloud. On Fedora use `dnf`, and on Arch use `pacman`.
+1. Install the tools. On Ubuntu or Debian: `sudo apt install python3 python3-venv ffmpeg pipx`, then `pipx install yt-dlp`. Distro yt-dlp packages are often too old. For YouTube links, also install [Deno](https://deno.com) (`curl -fsSL https://deno.land/install.sh | sh`). On Fedora use `dnf`, and on Arch use `pacman`.
 2. Get the code: `git clone https://github.com/KIIIIYAANI/cloudsound_999` (or download the source zip from [Releases](https://github.com/KIIIIYAANI/cloudsound_999/releases/latest) and extract it).
 3. Run `linux/install.sh` once. It adds **cloudsound_999** to your app menu. The menu entry starts the app and opens it in its own window (Chrome, Chromium, Brave or Edge app mode, otherwise your default browser). You can also start it with `./run.sh`.
 4. To update, run `git pull` in the folder (the app tells you when a new version is out).
 
 On Linux, *Show in folder* highlights the file in your file manager (Nautilus, Dolphin, Nemo, Thunar…), and **Browse…** uses `zenity` or `kdialog`. Stems use the small CPU-only PyTorch build, or the CUDA build when the machine has an NVIDIA GPU.
 
-> **Use responsibly.** Only download audio you have the rights to: tracks the artist has made downloadable, Creative Commons–licensed work, or your own uploads. Respect artists and SoundCloud's terms.
+> **Use responsibly.** Only download audio you have the rights to: tracks the artist has made downloadable, Creative Commons–licensed work, or your own uploads. Respect artists and each site's terms.
 
 ## Requirements
 
@@ -66,7 +66,7 @@ brew install yt-dlp ffmpeg
 
 The app checks for `yt-dlp` and `ffmpeg` at startup. If either is missing, it shows a banner with the install command. It never installs them for you. Without ffmpeg, downloads still work, but you get the original stream with no conversion or embedded art.
 
-Keep yt-dlp current, since SoundCloud changes occasionally break older versions:
+Keep yt-dlp current, since site changes occasionally break older versions:
 
 ```bash
 brew upgrade yt-dlp
@@ -96,7 +96,7 @@ This builds `~/Applications/cloudsound_999.app`, a native Swift/WebKit app with 
 - **⌘Q or closing the window** stops the server. If downloads are running, it asks first. Unfinished downloads come back as *Paused* next time.
 - **Menus:** File → Add URLs (⌘L), Choose Download Folder (⌘O, the native picker), Open Download Folder (⇧⌘O). View → Skin (⌘1–⌘7) and Reload (⌘R). Settings (⌘,). Help → Show Server Log.
 - **Dock badge:** shows the number of active downloads.
-- **Drop links to queue:** drag a SoundCloud link (from a browser's address bar, a page, or a `.webloc` file) onto the Dock icon or the window, and it's added to the queue. If the app isn't running, it opens first. Selected text with links also works through the right-click Services menu → **Add to cloudsound_999 Queue**. To accept links on the Dock icon, the app registers as able to open web links. That puts it in macOS's list of possible default browsers. It never becomes the default unless you choose it.
+- **Drop links to queue:** drag a link (from a browser's address bar, a page, or a `.webloc` file) onto the Dock icon or the window, and it's added to the queue. If the app isn't running, it opens first. Selected text with links also works through the right-click Services menu → **Add to cloudsound_999 Queue**. To accept links on the Dock icon, the app registers as able to open web links. That puts it in macOS's list of possible default browsers. It never becomes the default unless you choose it.
 
 The app is self-contained: it carries a copy of the code. Each user's settings, queue, Python virtualenv and `server.log` live in `~/Library/Application Support/cloudsound_999`, and deleting that folder resets the app. Running `./run.sh` from this folder still uses `.state/` and `.venv/` here, so the two setups stay separate.
 
@@ -132,7 +132,8 @@ The first launch takes about a minute while the app installs its Python packages
 
 ## Using it
 
-- **Add:** paste one or more SoundCloud URLs, separated by spaces, and press **Add to queue**. Playlists, sets, and profile pages expand into one row per track. Rows show *Resolving…* while that happens.
+- **Add:** paste one or more URLs, separated by spaces, and press **Add to queue**. Playlists, sets, albums, channels and profile pages expand into one row per track.
+- **Supported sites:** SoundCloud, YouTube, Bandcamp, Mixcloud, Vimeo, Audiomack and [every other site yt-dlp supports](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). YouTube needs [Deno](https://deno.com) (`brew install deno` on a Mac; the Windows app includes it). Spotify, Apple Music, Tidal, Deezer and Amazon Music lock their audio with DRM, so the app refuses those links and says why. Rows show *Resolving…* while that happens.
 - **Player deck** (under the Add bar): plays your completed tracks in list order with ⏮ ▶ ⏸ ⏭.
   - It shows the track's album art (the cover embedded in the file), the title, the uploader, and a seek slider.
   - **⟳ Auto** toggles auto-play. When it's on, the next track starts when one ends; when it's off, playback stops after each track. The setting is remembered.

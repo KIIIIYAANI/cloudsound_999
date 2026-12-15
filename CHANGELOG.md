@@ -5,12 +5,15 @@
 - **New: cloudsound_999 for your phone** (`mobile/`). A 4-track looper and sampler that installs to the home screen. Record from the phone mic or a plugged-in mic, or import audio. Loop tracks in sync, chop them automatically by low/mid/high frequency or by hand (cut, drag, scrub), keep every cut in the Sound Bay, and play them on 9 pads in a pull-up drawer. Master record saves the whole mix as a WAV tape.
 - The desktop app serves it at http://127.0.0.1:9990/mobile/, and a GitHub Pages workflow publishes it for phones.
 
-## 3.3.0 — MP3 and drag-out stems
+## 3.3.0 — Any link, MP3 and drag-out stems
 
+- **Paste links from almost any site, not only SoundCloud:** YouTube, Bandcamp, Mixcloud, Vimeo, Audiomack and the ~1,800 other sites yt-dlp supports. Artist pages, channels, albums and playlists expand into one row per track.
+- **Spotify, Apple Music, Tidal, Deezer and Amazon Music links are refused with a clear message.** These services lock their audio with DRM, so no app can save it. Paste a SoundCloud, Bandcamp, YouTube or Mixcloud link to the same song.
+- **YouTube needs Deno** (a small JavaScript runtime). The Windows app ships with it. On Mac run `brew install deno`. On Linux see deno.com. Node or Bun also work. The status bar shows *YouTube ok* or *YouTube needs Deno*.
 - **Downloads are now MP3 at 320 kbps by default.** If you never changed the format, your setting moves from *Original* to MP3. You can still pick Original, M4A, Opus, FLAC or WAV in Settings.
 - **Stems are MP3 (320 kbps) by default.** Settings → Stems → *Stems file type* switches back to 16-bit WAV.
 - **Drag out:** click a track's **✓ 4** in the Stems column (or right-click → *Drag out song / stems…*). Drag **Whole song**, **All stems** or a single stem into your DAW, Finder or the desktop. On the Mac, *All stems* drags every stem file in one go. On Windows a drag carries one file, so *All stems* arrives as one zip, and *Show in Explorer* gives you the separate files.
-- **Update notices:** the app checks GitHub once a day and shows a banner when a new version is out, with **Download**, **What's new** and **Later**. Settings has *Check now* and a switch to turn it off.
+- **Update notices:** the app checks GitHub at start and every 12 hours and shows a banner when a new version is out, with **Download**, **What's new** and **Later**. Settings has *Check now* and a switch to turn it off.
 - **Faster stems on NVIDIA GPUs:** on Windows and Linux PCs with an NVIDIA graphics card, the stems engine installs the CUDA build of PyTorch, so splits run on the GPU.
 - **Linux:**
   - `linux/install.sh` adds cloudsound_999 to the app menu. It opens in its own window and starts the server for you.
